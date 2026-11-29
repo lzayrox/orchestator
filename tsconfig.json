@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "moduleResolution": "bundler",
+    "paths": {
+      "@orchestrator/shared": ["./packages/shared/index.ts"],
+      "@orchestrator/shared/*": ["./packages/shared/*"]
+    }
+  },
+  "exclude": ["packages/shared", "server/node_modules"]
+}

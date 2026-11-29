@@ -1,0 +1,127 @@
+{
+  "defaults": {
+    "routerId": "odu:gemma-4-e4b",
+    "plannerId": "agy:gemini-4-neon-high",
+    "directAnswerId": "odu:gemma-4-31b"
+  },
+  "providers": {
+    "odu": {
+      "baseUrl": "https://llm.cs.odu.edu/v1",
+      "defaultCapabilities": {
+        "canPlan": false,
+        "canWork": false,
+        "editsFilesNatively": false,
+        "supportsVision": false,
+        "costTier": "free",
+        "maxConcurrency": 4,
+        "roles": [],
+        "strengthTier": "balanced"
+      },
+      "models": [
+        {
+          "model": "laya",
+          "capabilities": {
+            "canPlan": true,
+            "maxConcurrency": 8,
+            "roles": ["reasoning"],
+            "strengthTier": "fast"
+          }
+        },
+        {
+          "model": "gemma-4-e4b",
+          "capabilities": {
+            "canPlan": true,
+            "supportsVision": true,
+            "maxConcurrency": 8,
+            "roles": ["vision"],
+            "strengthTier": "fast"
+          }
+        },
+        {
+          "model": "gemma-4-31b",
+          "capabilities": {
+            "canPlan": true,
+            "canWork": true,
+            "supportsVision": true,
+            "maxConcurrency": 3,
+            "roles": ["audit", "synthesis", "vision"],
+            "strengthTier": "balanced"
+          }
+        },
+        {
+          "model": "gpt-oss-120b",
+          "capabilities": {
+            "canPlan": true,
+            "canWork": true,
+            "maxConcurrency": 2,
+            "roles": ["audit", "reasoning", "synthesis"],
+            "strengthTier": "strong"
+          }
+        },
+        {
+          "model": "qwen3-coder-next",
+          "capabilities": {
+            "canWork": true,
+            "maxConcurrency": 4,
+            "roles": ["code"],
+            "strengthTier": "fast"
+          }
+        }
+      ]
+    },
+    "codex": {
+      "defaultCapabilities": {
+        "canPlan": false,
+        "canWork": true,
+        "editsFilesNatively": true,
+        "supportsVision": true,
+        "costTier": "subscription",
+        "maxConcurrency": 2,
+        "roles": ["code", "audit", "reasoning", "synthesis", "vision"],
+        "strengthTier": "strong"
+      },
+      "models": [
+        {
+          "model": "gpt-6.2-sol"
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "capabilities": {
+            "canPlan": true,
+            "maxConcurrency": 1
+          }
+        }
+      ]
+    },
+    "agy": {
+      "defaultCapabilities": {
+        "canPlan": false,
+        "canWork": true,
+        "editsFilesNatively": true,
+        "supportsVision": true,
+        "costTier": "subscription",
+        "maxConcurrency": 2,
+        "roles": ["code", "audit", "reasoning", "synthesis", "vision"],
+        "strengthTier": "strong"
+      },
+      "models": [
+        {
+          "model": "gemini-4-hydrogen-medium"
+        },
+        {
+          "model": "gemini-4-hydrogen-high"
+        },
+        {
+          "model": "gemini-4-neon-medium"
+        },
+        {
+          "model": "gemini-4-neon-high",
+          "capabilities": {
+            "canPlan": true,
+            "maxConcurrency": 1
+          }
+        }
+      ]
+    }
+  }
+}

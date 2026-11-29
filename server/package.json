@@ -1,0 +1,24 @@
+{
+  "name": "server",
+  "module": "./src/index.ts",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun run src/index.ts",
+    "test": "bun test",
+    "typecheck": "bun check"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^7"
+  },
+  "dependencies": {
+    "hono": "^4.13.19",
+    "openai": "^7.57.0",
+    "p-limit": "^7.3.3",
+    "zod": "^4.6.7"
+  }
+}

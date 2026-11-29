@@ -1,0 +1,284 @@
+import pLimit, { type LimitFunction } from "p-limit";
+import type {
+  ExecutionPlan,
+  Subtask,
+  WorkerTaskOutput,
+} from "@orchestrator/shared";
+import { registry } from "../providers/registry";
+import type { WorkerAgent } from "../providers/types";
+import type {
+  PlanExecutionResult,
+  RunnerCallbacks,
+  WorkerMeta,
+  WorkspaceOptions,
+} from "../orchestrator/orchestrator.ports";
+import { workspaceManager } from "./workspace";
+import { startTimer } from "../../utils/timer";
+
+export type { PlanExecutionResult, RunnerCallbacks, WorkerMeta };
+
+const TIMEOUT_BY_COMPLEXITY = {
+  low: 120_000,
+  medium: 180_000,
+  high: 300_000,
+} as const;
+
+export class DagRunner {
+  private readonly limiters = new Map<string, LimitFunction>();
+  private mergeQueue: Promise<void> = Promise.resolve();
+
+  private getLimiter(provider: WorkerAgent): LimitFunction {
+    const existing = this.limiters.get(provider.id);
+    if (existing) return existing;
+    const limiter = pLimit(provider.capabilities.maxConcurrency || 1);
+    this.limiters.set(provider.id, limiter);
+    return limiter;
+  }
+
+  private enqueueMerge(fn: () => Promise<void>): Promise<void> {
+    const next = this.mergeQueue.then(fn);
+    this.mergeQueue = next.catch(() => {});
+    return next;
+  }
+
+  private resolveWorker(preferredId: string): WorkerAgent {
+    const direct = registry.get(preferredId);
+    if (direct && direct.capabilities.canWork && "executeTask" in direct) {
+      return direct as WorkerAgent;
+    }
+
+    const fallback = registry.getWorkers()[0];
+    if (!fallback) {
+      throw new Error("No WorkerAgent available in registry.");
+    }
+    return fallback;
+  }
+
+  async runPlan(
+    plan: ExecutionPlan,
+    repoPath: string,
+    options?: WorkspaceOptions & {
+      callbacks?: RunnerCallbacks;
+      signal?: AbortSignal;
+    },
+  ): Promise<PlanExecutionResult> {
+    const timer = startTimer();
+    const signal = options?.signal;
+    const pending = new Map<string, Subtask>(
+      plan.subtasks.map((t) => [t.id, t]),
+    );
+    const completed = new Set<string>();
+    const failed = new Set<string>();
+    const results: Record<string, WorkerTaskOutput> = {};
+
+    const skipTask = (
+      id: string,
+      task: Subtask,
+      failedDeps: string[],
+      reason: string,
+      summary: string,
+    ) => {
+      pending.delete(id);
+      failed.add(id);
+      const plannedWorker = registry.get(task.recommendedWorker);
+      const meta: WorkerMeta = {
+        group: plannedWorker?.group ?? "unknown",
+        model: plannedWorker?.model ?? task.recommendedWorker,
+      };
+      const skippedResult: WorkerTaskOutput = {
+        success: false,
+        summary,
+        group: meta.group,
+        model: meta.model,
+        durationMs: 0,
+        error: reason,
+      };
+      results[id] = skippedResult;
+      options?.callbacks?.onTaskSkipped?.(
+        task,
+        plannedWorker?.id ?? task.recommendedWorker,
+        meta,
+        failedDeps,
+        skippedResult,
+      );
+    };
+
+    const executeSingle = async (task: Subtask): Promise<void> => {
+      const worker = this.resolveWorker(task.recommendedWorker);
+      const limit = this.getLimiter(worker);
+
+      await limit(async () => {
+        if (signal?.aborted) {
+          const abortedOutput: WorkerTaskOutput = {
+            success: false,
+            summary: "Subtask aborted before start.",
+            group: worker.group,
+            model: worker.model,
+            durationMs: 0,
+            error: "ABORTED",
+          };
+          results[task.id] = abortedOutput;
+          failed.add(task.id);
+          options?.callbacks?.onTaskComplete?.(task, abortedOutput);
+          return;
+        }
+
+        const isReadOnly = task.mode === "read-only";
+        const workspace = await workspaceManager.create(
+          repoPath,
+          task.id,
+          isReadOnly ? { ...options, preferredStrategy: "direct" } : options,
+        );
+
+        options?.callbacks?.onTaskStart?.(task, worker.id, {
+          group: worker.group,
+          model: worker.model,
+        });
+
+        let preserveWorkspace = false;
+
+        try {
+          const depContext = task.dependsOn
+            .map((depId) =>
+              results[depId]
+                ? `[Completed Dependency: ${depId}]\n${results[depId].summary}`
+                : "",
+            )
+            .filter(Boolean)
+            .join("\n\n");
+
+          const output = await worker.executeTask(
+            {
+              taskId: task.id,
+              instruction: task.instruction,
+              targetFiles: task.targetFiles,
+              mode: task.mode,
+              taskKind: task.kind,
+              maxToolSteps:
+                task.kind === "synthesis"
+                  ? 2
+                  : task.kind === "audit"
+                    ? 5
+                    : undefined,
+              worktreePath: workspace.path,
+              systemContext: depContext || undefined,
+              timeoutMs: TIMEOUT_BY_COMPLEXITY[task.complexity],
+            },
+            (entry) => options?.callbacks?.onTaskProgress?.(task.id, entry),
+            signal,
+          );
+
+          if (signal?.aborted) {
+            const abortedOutput: WorkerTaskOutput = output.success
+              ? {
+                  ...output,
+                  success: false,
+                  summary: "Subtask aborted before merging changes.",
+                  error: "ABORTED",
+                }
+              : output;
+            results[task.id] = abortedOutput;
+            failed.add(task.id);
+            options?.callbacks?.onTaskComplete?.(task, abortedOutput);
+            return;
+          }
+
+          if (output.success && !isReadOnly && workspace.mergeBack) {
+            try {
+              await this.enqueueMerge(() => workspace.mergeBack!());
+            } catch (mergeErr) {
+              preserveWorkspace = true;
+              throw mergeErr;
+            }
+          }
+
+          results[task.id] = output;
+          if (output.success) {
+            completed.add(task.id);
+          } else {
+            failed.add(task.id);
+          }
+          options?.callbacks?.onTaskComplete?.(task, output);
+        } catch (err) {
+          const errorOutput: WorkerTaskOutput = {
+            success: false,
+            summary: signal?.aborted
+              ? "Subtask execution aborted."
+              : "Subtask execution crashed.",
+            group: worker.group,
+            model: worker.model,
+            durationMs: 0,
+            error: signal?.aborted
+              ? "ABORTED"
+              : err instanceof Error
+                ? err.message
+                : String(err),
+          };
+          results[task.id] = errorOutput;
+          failed.add(task.id);
+          options?.callbacks?.onTaskComplete?.(task, errorOutput);
+        } finally {
+          if (!preserveWorkspace) {
+            await workspace.cleanup();
+          }
+        }
+      });
+    };
+
+    const running = new Map<string, Promise<void>>();
+
+    while (pending.size > 0 || running.size > 0) {
+      if (signal?.aborted) {
+        for (const [id, task] of [...pending.entries()]) {
+          skipTask(id, task, [], "ABORTED", "Skipped because execution was aborted.");
+        }
+        if (running.size > 0) {
+          await Promise.allSettled(running.values());
+        }
+        break;
+      }
+
+      let skippedInPass = true;
+      while (skippedInPass) {
+        skippedInPass = false;
+        for (const [id, task] of pending.entries()) {
+          const failedDeps = task.dependsOn.filter((dep) => failed.has(dep));
+          if (failedDeps.length === 0) continue;
+          skippedInPass = true;
+          skipTask(
+            id,
+            task,
+            failedDeps,
+            "DEPENDENCY_FAILED",
+            "Skipped due to failed upstream dependency.",
+          );
+        }
+      }
+
+      for (const [id, task] of pending.entries()) {
+        const depsReady = task.dependsOn.every((dep) => completed.has(dep));
+        if (depsReady) {
+          pending.delete(id);
+          const promise = executeSingle(task).finally(() => {
+            running.delete(id);
+          });
+          running.set(id, promise);
+        }
+      }
+
+      if (running.size === 0 && pending.size > 0) {
+        throw new Error("Deadlock detected in DAG execution.");
+      }
+
+      if (running.size > 0) {
+        await Promise.race(running.values());
+      }
+    }
+
+    return {
+      success: !signal?.aborted && failed.size === 0,
+      results,
+      durationMs: timer.elapsedMs(),
+    };
+  }
+}
