@@ -14,6 +14,11 @@ Choose the category by the requested outcome (must be one of these exact five va
 - refactor: restructure code while preserving behavior
 - docs: write or update documentation
 
+Choose the complexity of the overall task:
+- low: simple conceptual question, single-file tweak, small typo/docs update, or localized check
+- medium: multi-file change within one module/layer, targeted bugfix, or small focused audit
+- high: full-project or cross-layer architecture/security audit, broad multi-module refactor, or large feature spanning backend and frontend
+
 For single-worker, choose the first available worker "id" that fits these capability rules:
 - Vision plus terminal or repository search: kind="cli" with supportsVision=true (prefer faster/medium models over high/pro).
 - Vision plus file tools only: kind="api" with supportsVision=true, then kind="cli" with supportsVision=true.
@@ -26,5 +31,5 @@ For single-worker, targetFiles contains only target paths explicitly given in th
 For direct-answer and full-dag, use targetFiles: [] and recommendedWorker: "". Both fields are ignored.
 Write "reasoning" as one short sentence in the exact same language as userGoal.
 
-Return these five fields:
-{"strategy":"direct-answer|single-worker|full-dag","category":"question|bugfix|feature|refactor|docs","recommendedWorker":"<worker id or empty string>","targetFiles":[],"reasoning":"<one short sentence in the user's language explaining the route>"}
+Return these six fields:
+{"strategy":"direct-answer|single-worker|full-dag","category":"question|bugfix|feature|refactor|docs","complexity":"low|medium|high","recommendedWorker":"<worker id or empty string>","targetFiles":[],"reasoning":"<one short sentence in the user's language explaining the route>"}

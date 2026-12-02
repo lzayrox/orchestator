@@ -76,6 +76,37 @@ function normalizeRepoRelPath(filePath: string): string {
   return filePath.trim().replace(/\\/g, "/").replace(/^\.\//, "");
 }
 
+export function resolvePlanTargetFiles(
+  plan: ExecutionPlan,
+  repoFiles: string[],
+): ExecutionPlan {
+  const normalizedRepoFiles = repoFiles
+    .map(normalizeRepoRelPath)
+    .filter(Boolean);
+  const repoSet = new Set(normalizedRepoFiles);
+
+  const resolveSingle = (rawPath: string): string => {
+    const normalized = normalizeRepoRelPath(rawPath);
+    if (!normalized || repoSet.has(normalized)) return normalized;
+    const suffix = `/${normalized}`;
+    const matches = normalizedRepoFiles.filter((file) => file.endsWith(suffix));
+    if (matches.length === 1) {
+      return matches[0]!;
+    }
+    return normalized;
+  };
+
+  return {
+    ...plan,
+    subtasks: plan.subtasks.map((task) => ({
+      ...task,
+      targetFiles: [
+        ...new Set(task.targetFiles.map(resolveSingle).filter(Boolean)),
+      ],
+    })),
+  };
+}
+
 function hasPathBetween(
   fromId: string,
   targetId: string,
@@ -229,6 +260,70 @@ export function validateExecutionDag(plan: ExecutionPlan): void {
   }
 }
 
+export function selectPlannerId(
+  availablePlanners: ProviderEntrySummary[],
+  complexity: "low" | "medium" | "high" = "medium",
+  preferredId?: string,
+  defaultId?: string,
+): string | undefined {
+  const candidates = availablePlanners.filter(
+    (p) => p.available && p.capabilities.canPlan,
+  );
+  if (candidates.length === 0) return preferredId ?? defaultId;
+
+  if (preferredId && candidates.some((p) => p.id === preferredId)) {
+    return preferredId;
+  }
+
+  const scorePlanner = (p: ProviderEntrySummary): number => {
+    const strength = STRENGTH_SCORE[p.capabilities.strengthTier];
+    const cost = COST_SCORE[p.capabilities.costTier];
+    if (complexity === "high") {
+      return strength * 25 + (p.kind === "cli" ? 20 : 0) + (2 - cost) * 3;
+    }
+    return (2 - cost) * 25 + (p.kind === "api" ? 15 : 0) + strength * 12;
+  };
+
+  const best = [...candidates].sort((a, b) => scorePlanner(b) - scorePlanner(a))[0];
+  return best?.id ?? defaultId;
+}
+
+const IGNORED_TREE_SEGMENTS = new Set([
+  "node_modules",
+  ".git",
+  "dist",
+  ".next",
+  "target",
+  "__pycache__",
+  ".venv",
+  "venv",
+]);
+
+const IGNORED_TREE_FILES = new Set([
+  "bun.lock",
+  "bun.lockb",
+  "package-lock.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+]);
+
+function shouldIncludeRepoFile(rawPath: string): boolean {
+  const normalized = normalizeRepoRelPath(rawPath);
+  if (!normalized) return false;
+  const segments = normalized.split("/");
+  if (segments.some((seg) => IGNORED_TREE_SEGMENTS.has(seg))) return false;
+  const fileName = segments[segments.length - 1] ?? "";
+  if (IGNORED_TREE_FILES.has(fileName)) return false;
+  if (
+    fileName.endsWith(".db") ||
+    fileName.endsWith(".sqlite") ||
+    fileName.endsWith(".sqlite3")
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export class TaskPlanner {
   private async scanRepoTree(repoPath: string): Promise<string[]> {
     const proc = Bun.spawn(
@@ -244,18 +339,20 @@ export class TaskPlanner {
     const exitCode = await proc.exited;
 
     if (exitCode === 0 && out.trim()) {
-      return out.trim().split("\n").slice(0, 300);
+      return out
+        .trim()
+        .split("\n")
+        .map(normalizeRepoRelPath)
+        .filter(shouldIncludeRepoFile)
+        .slice(0, 300);
     }
 
     const glob = new Bun.Glob("**/*");
     const files: string[] = [];
     for await (const file of glob.scan({ cwd: repoPath })) {
-      if (
-        !file.includes("node_modules") &&
-        !file.startsWith(".git") &&
-        !file.startsWith("dist")
-      ) {
-        files.push(file);
+      const normalized = normalizeRepoRelPath(file);
+      if (shouldIncludeRepoFile(normalized)) {
+        files.push(normalized);
       }
       if (files.length >= 300) break;
     }
@@ -267,9 +364,22 @@ export class TaskPlanner {
       throw new Error("Planning aborted.");
     }
 
+    const [repoFiles, allProviders] = await Promise.all([
+      this.scanRepoTree(req.repoPath),
+      registry.listAll(),
+    ]);
+
+    const selectedPlannerId = selectPlannerId(
+      allProviders,
+      req.complexity,
+      req.orchestratorId,
+      MODEL_DEFAULTS.plannerId,
+    );
+
     const orchestrators = registry.getOrchestrators();
     const orchestrator =
-      registry.get(req.orchestratorId ?? MODEL_DEFAULTS.plannerId) ??
+      (selectedPlannerId ? registry.get(selectedPlannerId) : undefined) ??
+      registry.get(MODEL_DEFAULTS.plannerId) ??
       orchestrators[0];
 
     if (
@@ -279,11 +389,6 @@ export class TaskPlanner {
     ) {
       throw new Error("No OrchestratorAgent available in registry.");
     }
-
-    const [repoFiles, allProviders] = await Promise.all([
-      this.scanRepoTree(req.repoPath),
-      registry.listAll(),
-    ]);
 
     const availableWorkers = allProviders.filter(
       (p) => p.available && p.capabilities.canWork,
@@ -304,8 +409,12 @@ export class TaskPlanner {
 
     const systemPrompt = await loadPrompt("planner");
 
+    const conversationBlock = req.conversationContext?.trim()
+      ? `${req.conversationContext}\n\n`
+      : "";
+
     const userPrompt = `
-      User Goal:
+${conversationBlock}      User Goal:
       ${req.userGoal}
 
       Available Workers:
@@ -325,7 +434,10 @@ export class TaskPlanner {
 
     validateExecutionDag(rawPlan);
     const plan = serializeWriteConflicts(
-      normalizePlanSubtasks(rawPlan, availableWorkers),
+      normalizePlanSubtasks(
+        resolvePlanTargetFiles(rawPlan, repoFiles),
+        availableWorkers,
+      ),
     );
     validateExecutionDag(plan);
     return {

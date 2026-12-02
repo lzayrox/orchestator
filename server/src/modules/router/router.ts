@@ -3,6 +3,7 @@ import type { ProgressCallback } from "@orchestrator/shared";
 import { registry } from "../providers/registry";
 import { loadPrompt } from "../../prompts/loader";
 import { MODEL_DEFAULTS } from "../../config/models";
+import { prependConversationContext } from "../orchestrator/conversation-context";
 import type {
   RouteDecision,
   RouteResult,
@@ -13,6 +14,7 @@ export type { RouteDecision, RouteResult };
 export const RouteDecisionSchema = z.object({
   strategy: z.enum(["direct-answer", "single-worker", "full-dag"]),
   category: z.enum(["question", "bugfix", "feature", "refactor", "docs"]),
+  complexity: z.enum(["low", "medium", "high"]).default("medium"),
   recommendedWorker: z.string(),
   targetFiles: z.array(z.string()).default([]),
   reasoning: z.string(),
@@ -24,6 +26,7 @@ export class TaskRouter {
     routerId: string = MODEL_DEFAULTS.routerId,
     signal?: AbortSignal,
     onProgress?: ProgressCallback,
+    conversationContext?: string,
   ): Promise<RouteResult> {
     if (signal?.aborted) {
       throw new Error("Routing aborted.");
@@ -64,7 +67,7 @@ export class TaskRouter {
 
     const { data: decision, usage } = await router.generateStructured({
       systemPrompt,
-      userPrompt: userGoal,
+      userPrompt: prependConversationContext(userGoal, conversationContext),
       schema: RouteDecisionSchema,
       signal,
       onProgress,
