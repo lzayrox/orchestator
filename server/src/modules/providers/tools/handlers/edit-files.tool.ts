@@ -23,7 +23,8 @@ const EditFilesInputSchema = z.object({
 export const editFilesTool = defineWorktreeTool({
   name: "edit_files",
   description:
-    "Apply multiple exact search-and-replace patches or write new files in a single turn.",
+    "Apply multiple exact search-and-replace patches or write new files in a single turn. Parent directories are created automatically (never call mkdir). Always batch multiple related file writes/patches into one operations array.",
+  readOnly: false,
   inputSchema: EditFilesInputSchema,
   formatLabel: (args) => args.operations.map((op) => op.path).join(", "),
   async execute(worktreePath, args) {

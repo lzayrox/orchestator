@@ -219,4 +219,47 @@ describe("Worktree tools and filesystem sandbox", () => {
     );
     expect(invalidArgsResult).toContain("Invalid arguments for read_files");
   });
+
+  test("run_command executes allowed dev commands inside worktree and blocks unsafe commands or traversal", async () => {
+    expect(defaultWorktreeTools.isReadOnly("list_files")).toBe(true);
+    expect(defaultWorktreeTools.isReadOnly("search_code")).toBe(true);
+    expect(defaultWorktreeTools.isReadOnly("read_files")).toBe(true);
+    expect(defaultWorktreeTools.isReadOnly("edit_files")).toBe(false);
+    expect(defaultWorktreeTools.isReadOnly("run_command")).toBe(false);
+
+    const okResult = await defaultWorktreeTools.execute(
+      worktreeDir,
+      "run_command",
+      { command: "bun --version" },
+    );
+    expect(okResult).toContain("Exit code: 0");
+
+    const blockedExec = await defaultWorktreeTools.execute(
+      worktreeDir,
+      "run_command",
+      { command: "rm -rf src" },
+    );
+    expect(blockedExec).toContain("not in the allowed development commands list");
+
+    const blockedChain = await defaultWorktreeTools.execute(
+      worktreeDir,
+      "run_command",
+      { command: "bun --version && ls" },
+    );
+    expect(blockedChain).toContain("Shell chaining, pipes, redirects, and subshells are not allowed");
+
+    const blockedGitPush = await defaultWorktreeTools.execute(
+      worktreeDir,
+      "run_command",
+      { command: "git push origin main" },
+    );
+    expect(blockedGitPush).toContain('Git subcommand "push" is not allowed');
+
+    const blockedTraversal = await defaultWorktreeTools.execute(
+      worktreeDir,
+      "run_command",
+      { command: "bun --version", cwd: "../" },
+    );
+    expect(blockedTraversal).toContain("ERROR:");
+  });
 });

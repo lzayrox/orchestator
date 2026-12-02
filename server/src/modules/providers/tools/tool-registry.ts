@@ -2,6 +2,7 @@ import type { WorktreeToolDefinition } from "./tool.port";
 import { editFilesTool } from "./handlers/edit-files.tool";
 import { listFilesTool } from "./handlers/list-files.tool";
 import { readFilesTool } from "./handlers/read-files.tool";
+import { runCommandTool } from "./handlers/run-command.tool";
 import { searchCodeTool } from "./handlers/search-code.tool";
 
 export class WorktreeToolRegistry {
@@ -22,6 +23,11 @@ export class WorktreeToolRegistry {
     return [...this.tools.values()];
   }
 
+  isReadOnly(name: string): boolean {
+    const tool = this.tools.get(name);
+    return tool ? tool.readOnly : false;
+  }
+
   formatProgressLabel(name: string, args: Record<string, unknown>): string {
     const tool = this.tools.get(name);
     if (!tool) return `${name}(...)`;
@@ -32,10 +38,11 @@ export class WorktreeToolRegistry {
     worktreePath: string,
     name: string,
     args: Record<string, unknown>,
+    signal?: AbortSignal,
   ): Promise<string> {
     const tool = this.tools.get(name);
     if (!tool) return `Unknown tool: ${name}`;
-    return tool.execute(worktreePath, args);
+    return tool.execute(worktreePath, args, signal);
   }
 }
 
@@ -44,4 +51,5 @@ export const defaultWorktreeTools = new WorktreeToolRegistry([
   searchCodeTool,
   readFilesTool,
   editFilesTool,
+  runCommandTool,
 ]);
