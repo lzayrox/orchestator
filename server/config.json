@@ -1,8 +1,8 @@
 {
   "defaults": {
-    "routerId": "odu:gemma-4-e4b",
+    "routerId": "odu:gemma-4-12b",
     "plannerId": "",
-    "directAnswerId": "odu:gemma-4-31b"
+    "directAnswerId": "odu:gpt-oss-120b"
   },
   "providers": {
     "odu": {
@@ -19,33 +19,14 @@
       },
       "models": [
         {
-          "model": "laya",
-          "capabilities": {
-            "canPlan": true,
-            "maxConcurrency": 8,
-            "roles": ["reasoning"],
-            "strengthTier": "fast"
-          }
-        },
-        {
-          "model": "gemma-4-e4b",
-          "capabilities": {
-            "canPlan": true,
-            "supportsVision": true,
-            "maxConcurrency": 8,
-            "roles": ["vision"],
-            "strengthTier": "fast"
-          }
-        },
-        {
-          "model": "gemma-4-31b",
+          "model": "gemma-4-12b",
           "capabilities": {
             "canPlan": true,
             "canWork": true,
             "supportsVision": true,
-            "maxConcurrency": 3,
-            "roles": ["audit", "synthesis", "vision"],
-            "strengthTier": "balanced"
+            "maxConcurrency": 6,
+            "roles": ["code", "audit", "vision"],
+            "strengthTier": "fast"
           }
         },
         {
@@ -53,7 +34,7 @@
           "capabilities": {
             "canPlan": true,
             "canWork": true,
-            "maxConcurrency": 2,
+            "maxConcurrency": 3,
             "roles": ["audit", "reasoning", "synthesis"],
             "strengthTier": "strong"
           }
@@ -65,6 +46,27 @@
             "maxConcurrency": 4,
             "roles": ["code"],
             "strengthTier": "fast"
+          }
+        },
+        {
+          "model": "gpt-oss-20b",
+          "capabilities": {
+            "canPlan": true,
+            "canWork": true,
+            "maxConcurrency": 4,
+            "roles": ["code", "audit", "reasoning", "synthesis"],
+            "strengthTier": "balanced"
+          }
+        },
+        {
+          "model": "gemma-4-31b",
+          "capabilities": {
+            "canPlan": true,
+            "canWork": true,
+            "supportsVision": true,
+            "maxConcurrency": 2,
+            "roles": ["audit", "synthesis", "vision"],
+            "strengthTier": "balanced"
           }
         }
       ]
