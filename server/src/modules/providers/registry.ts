@@ -131,16 +131,39 @@ export class ProviderRegistry {
   }
 }
 
+const MODEL_DISCOVERY_TIMEOUT_MS = 8_000;
+
 async function runModelDiscoveryCmd(cmd: string[]): Promise<string[]> {
+  let proc: ReturnType<typeof Bun.spawn> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
+
   try {
-    const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe" });
-    const out = await new Response(proc.stdout).text();
+    proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe" });
+    timer = setTimeout(() => {
+      timedOut = true;
+      try {
+        proc?.kill();
+      } catch {
+        return;
+      }
+    }, MODEL_DISCOVERY_TIMEOUT_MS);
+
+    const out = await new Response(proc.stdout as ReadableStream).text();
+    await proc.exited;
+    if (timedOut) {
+      return [];
+    }
     return out
       .split("\n")
       .map((line) => line.trim())
       .filter(Boolean);
   } catch {
     return [];
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
   }
 }
 
@@ -154,7 +177,8 @@ const oduGroup = createOpenAIGroup({
 const codexGroup = createCliGroup({
   id: "codex",
   binary: "codex",
-  buildArgs: ({ prompt, worktreePath, model, mode }) => [
+  promptViaStdin: true,
+  buildArgs: ({ worktreePath, model, mode }) => [
     ...(model ? ["-m", model] : []),
     "-C",
     worktreePath,
@@ -167,9 +191,9 @@ const codexGroup = createCliGroup({
     "--skip-git-repo-check",
     "--color",
     "never",
-    prompt,
+    "-",
   ],
-  buildStructuredArgs: ({ prompt, model, schemaPath, outputPath }) => [
+  buildStructuredArgs: ({ model, schemaPath, outputPath }) => [
     "exec",
     ...(model ? ["-m", model] : []),
     "-s",
@@ -182,7 +206,7 @@ const codexGroup = createCliGroup({
     schemaPath,
     "-o",
     outputPath,
-    prompt,
+    "-",
   ],
   extractUsage: (stdout, stderr) => parseCodexUsage(`${stdout}\n${stderr}`),
   discoverModels: discoverCodexModels,
@@ -268,7 +292,7 @@ const agyGroup = createCliGroup({
     "--output-format",
     "stream-json",
     "-p",
-    `Do not modify files or run mutating commands.\n\n${prompt}`,
+    `Do not call any tools, run commands, or read files. Respond immediately with ONLY the required JSON.\n\n${prompt}`,
   ],
   parseStructuredOutput: parseAgyStructuredOutput,
   extractUsage: (stdout) => parseAgyUsage(stdout),
@@ -278,5 +302,5 @@ const agyGroup = createCliGroup({
 
 export const registry = new ProviderRegistry()
   .registerGroup(oduGroup, appConfig.providers.odu.models)
-  .registerGroup(codexGroup, appConfig.providers.codex.models)
-  .registerGroup(agyGroup, appConfig.providers.agy.models);
+  .registerGroup(agyGroup, appConfig.providers.agy.models)
+  .registerGroup(codexGroup, appConfig.providers.codex.models);

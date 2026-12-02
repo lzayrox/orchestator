@@ -117,6 +117,8 @@ export function createCliStreamProgressForwarder(
 } {
   let buffer = "";
   let inThinkingBlock = false;
+  let inEchoedUserBlock = false;
+  let jsonBraceDepth = 0;
   let thinkingBuffer = "";
   const seenToolSteps = new Set<number>();
 
@@ -234,12 +236,43 @@ export function createCliStreamProgressForwarder(
         return;
       }
     }
+    if (/^-{4,}$/.test(trimmed)) {
+      return;
+    }
+    if (/^user$/i.test(trimmed)) {
+      inEchoedUserBlock = true;
+      inThinkingBlock = false;
+      return;
+    }
     if (/^(thinking|reasoning)$/i.test(trimmed)) {
+      inEchoedUserBlock = false;
       inThinkingBlock = true;
       return;
     }
-    if (/^(exec|codex|tokens used|assistant|output)$/i.test(trimmed)) {
+    if (/^(exec|codex|tokens used|assistant|output|mcp startup)$/i.test(trimmed)) {
+      inEchoedUserBlock = false;
       inThinkingBlock = false;
+    }
+    if (inEchoedUserBlock) {
+      return;
+    }
+    if (jsonBraceDepth > 0) {
+      for (const ch of trimmed) {
+        if (ch === "{") jsonBraceDepth += 1;
+        else if (ch === "}") jsonBraceDepth = Math.max(0, jsonBraceDepth - 1);
+      }
+      return;
+    }
+    if (trimmed === "{") {
+      jsonBraceDepth = 1;
+      return;
+    }
+    if (
+      /^(OpenAI Codex v|workdir:|approval:|sandbox:|reasoning effort:|reasoning summaries:|provider:|Reading additional input from stdin|hook:|codex$)/i.test(
+        trimmed,
+      )
+    ) {
+      return;
     }
     const type = classifyCliLine(trimmed, streamKind, inThinkingBlock);
     if (type !== "think") {

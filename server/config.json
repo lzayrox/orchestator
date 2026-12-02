@@ -1,7 +1,7 @@
 {
   "defaults": {
     "routerId": "odu:gemma-4-e4b",
-    "plannerId": "agy:gemini-4-neon-high",
+    "plannerId": "",
     "directAnswerId": "odu:gemma-4-31b"
   },
   "providers": {
@@ -88,6 +88,7 @@
           "model": "gpt-6.2-astra",
           "capabilities": {
             "canPlan": true,
+            "canWork": true,
             "maxConcurrency": 1
           }
         }
@@ -112,13 +113,17 @@
           "model": "gemini-4-hydrogen-high"
         },
         {
-          "model": "gemini-4-neon-medium"
-        },
-        {
           "model": "gemini-4-neon-high",
           "capabilities": {
             "canPlan": true,
             "maxConcurrency": 1
+          }
+        },
+        {
+          "model": "gemini-4-neon-medium",
+          "capabilities": {
+            "canPlan": true,
+            "maxConcurrency": 2
           }
         }
       ]

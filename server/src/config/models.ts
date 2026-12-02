@@ -38,7 +38,7 @@ const CliGroupFileSchema = z.object({
 const ServerConfigSchema = z.object({
   defaults: z.object({
     routerId: z.string().min(1),
-    plannerId: z.string().min(1),
+    plannerId: z.string().default(""),
     directAnswerId: z.string().min(1),
   }),
   providers: z.object({

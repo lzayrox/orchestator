@@ -35,6 +35,7 @@ export interface CliGroupConfig {
   binary: string;
   buildArgs: (input: CliBuildArgsInput) => string[];
   buildStructuredArgs?: (input: CliBuildStructuredArgsInput) => string[];
+  promptViaStdin?: boolean;
   parseStructuredOutput?: (raw: string) => unknown;
   extractUsage?: (stdout: string, stderr: string) => TokenUsage | undefined;
   discoverModels?: () => Promise<string[]>;
@@ -132,6 +133,7 @@ export function createCliGroup(config: CliGroupConfig): ProviderGroup {
         binary: config.binary,
         buildArgs: config.buildArgs,
         buildStructuredArgs: config.buildStructuredArgs,
+        promptViaStdin: config.promptViaStdin,
         parseStructuredOutput: config.parseStructuredOutput,
         extractUsage: config.extractUsage,
         discoverModels: config.discoverModels,

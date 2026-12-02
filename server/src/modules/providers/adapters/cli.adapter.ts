@@ -39,6 +39,7 @@ export interface CliAdapterConfig {
   binary: string;
   buildArgs: (input: CliBuildArgsInput) => string[];
   buildStructuredArgs?: (input: CliBuildStructuredArgsInput) => string[];
+  promptViaStdin?: boolean;
   parseStructuredOutput?: (raw: string) => unknown;
   extractUsage?: (stdout: string, stderr: string) => TokenUsage | undefined;
   discoverModels?: () => Promise<string[]>;
@@ -158,6 +159,7 @@ export class CliWorkerAdapter
   readonly generateStructured?: OrchestratorAgent["generateStructured"];
   private readonly binary: string;
   private readonly buildArgs: CliAdapterConfig["buildArgs"];
+  private readonly promptViaStdin: boolean;
   private readonly extractUsage?: CliAdapterConfig["extractUsage"];
   private readonly discoverModels?: () => Promise<string[]>;
   private readonly healthCheckFn?: () => Promise<boolean>;
@@ -168,6 +170,7 @@ export class CliWorkerAdapter
     this.model = config.model;
     this.binary = config.binary;
     this.buildArgs = config.buildArgs;
+    this.promptViaStdin = config.promptViaStdin ?? false;
     this.extractUsage = config.extractUsage;
     this.discoverModels = config.discoverModels;
     this.healthCheckFn = config.healthCheck;
@@ -203,7 +206,7 @@ export class CliWorkerAdapter
         });
 
         const proc = Bun.spawn([this.binary, ...args], {
-          stdin: "ignore",
+          stdin: this.promptViaStdin ? new Response(prompt) : "ignore",
           stdout: "pipe",
           stderr: "pipe",
         });
@@ -369,7 +372,7 @@ export class CliWorkerAdapter
 
     const proc = Bun.spawn([this.binary, ...args], {
       cwd: input.worktreePath,
-      stdin: "ignore",
+      stdin: this.promptViaStdin ? new Response(prompt) : "ignore",
       stdout: "pipe",
       stderr: "pipe",
     });
