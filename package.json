@@ -1,1 +1,14 @@
-{"dependencies": {}}
+{
+  "private": true,
+  "workspaces": [
+    "server",
+    "web",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "bun --filter '*' dev",
+    "typecheck": "bun run --cwd web typecheck && bun run --cwd server typecheck",
+    "test": "bun run --cwd server test",
+    "build": "bun run --cwd web build"
+  }
+}
