@@ -4,7 +4,7 @@ import {
   Post,
   ValidateBody,
 } from "../../../../shared/http/controller.decorators";
-import { streamOrchestrateSSE } from "../../../../shared/http/sse-stream";
+import { streamOrchestrateSSE } from "./orchestrate-sse.adapter";
 import type { OrchestrateTaskUseCase } from "../../application/orchestrate.usecase";
 import {
   OrchestrateBodySchema,

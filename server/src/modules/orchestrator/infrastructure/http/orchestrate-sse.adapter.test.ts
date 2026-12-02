@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
-import { streamOrchestrateSSE } from "./sse-stream";
+import { streamOrchestrateSSE } from "./orchestrate-sse.adapter";
 
 describe("streamOrchestrateSSE", () => {
   test("sets anti-buffering headers and emits sequential SSE event ids", async () => {
