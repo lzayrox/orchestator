@@ -106,14 +106,19 @@ function applyRouteEvent(
   request: OrchestrateRequest,
   elapsedMs: number,
 ): TraceSpan[] {
-  next.strategy = payload.strategy;
-  next.routeEvent = payload;
+  const routeId = payload.id ?? "stage:route";
+  const isInitialRoute = routeId === "stage:route";
+
+  if (isInitialRoute) {
+    next.strategy = payload.strategy;
+    next.routeEvent = payload;
+  }
   next.totalUsage = mergeUsage(prev.totalUsage, payload.usage);
 
   let updatedSpans = upsertSpan(spans, {
-    id: "stage:route",
+    id: routeId,
     kind: "route",
-    title: `Route · ${payload.strategy}`,
+    title: payload.title ?? `Route · ${payload.strategy}`,
     subtitle: payload.category,
     group: payload.group,
     model: payload.model,
@@ -130,11 +135,17 @@ function applyRouteEvent(
     output: {
       strategy: payload.strategy,
       category: payload.category,
+      complexity: payload.complexity,
+      language: payload.language,
       recommendedWorker: payload.recommendedWorker,
       reasoning: payload.reasoning,
     },
     raw: payload,
   });
+
+  if (!isInitialRoute) {
+    return updatedSpans;
+  }
 
   if (payload.strategy === "direct-answer") {
     updatedSpans = upsertSpan(

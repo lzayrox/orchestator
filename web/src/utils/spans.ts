@@ -4,7 +4,22 @@ import type {
   Subtask,
   TokenUsage,
 } from "@orchestrator/shared";
-import type { SpanStatus, TraceSpan } from "@/types/trace";
+import type { SpanKind, SpanStatus, TraceSpan } from "@/types/trace";
+
+function resolveSubtaskSpanKind(taskId: string, planned?: Subtask): SpanKind {
+  if (planned?.kind === "synthesis" || taskId.startsWith("synthesis-")) {
+    return "synthesis";
+  }
+  if (taskId.startsWith("verify-")) return "verify";
+  if (taskId.startsWith("repair-plan-")) return "plan";
+  if (
+    taskId.startsWith("stage:route:") ||
+    taskId.startsWith("repair-route-")
+  ) {
+    return "route";
+  }
+  return "subtask";
+}
 
 export function splitWorkerId(workerId: string): {
   group?: string;
@@ -125,7 +140,7 @@ export function buildSubtaskSpan(params: SubtaskSpanParams): TraceSpan {
 
   return {
     id: `task:${params.taskId}`,
-    kind: planned?.kind === "synthesis" ? "synthesis" : "subtask",
+    kind: resolveSubtaskSpanKind(params.taskId, planned),
     title: params.title,
     subtitle: params.taskId,
     group: params.group ?? fallbackWorker.group,
@@ -159,7 +174,21 @@ export function upsertSpan(
   nextSpan: TraceSpan,
 ): TraceSpan[] {
   const index = spans.findIndex((s) => s.id === nextSpan.id);
-  if (index === -1) return [...spans, nextSpan];
+  if (index === -1) {
+    if (nextSpan.kind !== "synthesis") {
+      const pendingSynthIndex = spans.findIndex(
+        (s) => s.kind === "synthesis" && s.status === "pending",
+      );
+      if (pendingSynthIndex !== -1) {
+        return [
+          ...spans.slice(0, pendingSynthIndex),
+          nextSpan,
+          ...spans.slice(pendingSynthIndex),
+        ];
+      }
+    }
+    return [...spans, nextSpan];
+  }
   const copy = [...spans];
   const existing = copy[index]!;
   copy[index] = {

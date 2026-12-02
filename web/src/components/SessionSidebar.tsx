@@ -511,13 +511,18 @@ export function SessionSidebar({
 
                                 <button
                                   type="button"
-                                  disabled={isRunning}
+                                  disabled={isRunning && isActive}
+                                  title={
+                                    isRunning && isActive
+                                      ? "Stop the running task before deleting this session"
+                                      : "Delete session"
+                                  }
                                   onClick={(event) => {
                                     event.stopPropagation();
                                     onDeleteSession(session.id);
                                   }}
                                   aria-label="Delete session"
-                                  className="hidden shrink-0 rounded p-1 text-ink-faint transition hover:bg-canvas hover:text-rose-400 group-hover:inline-flex disabled:pointer-events-none"
+                                  className="hidden shrink-0 rounded p-1 text-ink-faint transition hover:bg-canvas hover:text-rose-400 group-hover:inline-flex disabled:pointer-events-none disabled:opacity-40"
                                 >
                                   <Trash2 className="h-3 w-3" />
                                 </button>

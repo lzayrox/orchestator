@@ -10,6 +10,7 @@ export type BadgeTone =
   | "muted"
   | "outline"
   | "alert"
+  | "warning"
   | "success";
 
 export type BadgeShape = "rounded" | "pill";
@@ -31,6 +32,7 @@ const TONE_CLASSES: Record<BadgeTone, string> = {
   muted: "border-line-strong bg-surface-elevated/80 text-ink-subtle",
   outline: "border-line-strong bg-canvas text-ink-subtle",
   alert: "border-rose-500/35 bg-rose-500/15 text-rose-300",
+  warning: "border-amber-500/35 bg-amber-500/15 text-amber-300",
   success: "border-emerald-500/25 bg-emerald-500/10 text-emerald-300",
 };
 

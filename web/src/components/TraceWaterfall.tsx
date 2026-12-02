@@ -24,6 +24,7 @@ const KIND_TONE: Record<SpanKind, BadgeTone> = {
   plan: "accent",
   "direct-answer": "bright",
   subtask: "strong",
+  verify: "warning",
   synthesis: "success",
 };
 
@@ -32,6 +33,7 @@ const KIND_LABEL: Record<SpanKind, string> = {
   plan: "plan",
   "direct-answer": "direct-answer",
   subtask: "subtask",
+  verify: "verify",
   synthesis: "synth",
 };
 
@@ -54,6 +56,8 @@ const KIND_BAR_COMPLETED: Record<SpanKind, string> = {
     "bg-gradient-to-r from-indigo-500 to-violet-400 shadow-[0_0_10px_oklch(62%_0.22_265/0.5)]",
   subtask:
     "bg-gradient-to-r from-cyan-500 to-indigo-400 shadow-[0_0_10px_oklch(68%_0.18_225/0.45)]",
+  verify:
+    "bg-gradient-to-r from-amber-400 to-emerald-400 shadow-[0_0_10px_oklch(75%_0.18_85/0.45)]",
   synthesis:
     "bg-gradient-to-r from-emerald-400 to-cyan-400 shadow-[0_0_10px_oklch(72%_0.18_165/0.45)]",
 };

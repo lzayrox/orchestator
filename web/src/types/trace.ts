@@ -5,6 +5,7 @@ export type SpanKind =
   | "plan"
   | "direct-answer"
   | "subtask"
+  | "verify"
   | "synthesis";
 
 export type SpanStatus =
