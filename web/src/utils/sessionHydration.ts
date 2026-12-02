@@ -3,8 +3,16 @@ import type {
   LogEntryType,
   ProgressLogEntry,
   SessionDetail,
+  SessionTurn,
 } from "@orchestrator/shared";
-import type { RunState, SpanStatus, TraceSpan } from "../types/workbench";
+import type { CompletedTurnView, RunState } from "@/types/run";
+import type { SpanStatus, TraceSpan } from "@/types/trace";
+import {
+  buildDirectAnswerSpan,
+  buildPlanSpan,
+  buildSubtaskSpan,
+  splitWorkerId,
+} from "@/utils/spans";
 
 const LOG_PREFIX_RE = /^\[(THINK|TOOL|INFO|WARN|ERROR|OUTPUT)\]:\s*(.*)$/;
 
@@ -30,12 +38,6 @@ function parsePersistedLogs(rawLogs: string): ProgressLogEntry[] {
   return entries;
 }
 
-function splitWorkerId(workerId: string): { group?: string; model?: string } {
-  const [group, ...modelParts] = workerId.split(":");
-  if (!group || modelParts.length === 0) return {};
-  return { group, model: modelParts.join(":") };
-}
-
 function isDoneEvent(value: unknown): value is DoneEvent {
   return (
     typeof value === "object" &&
@@ -46,101 +48,73 @@ function isDoneEvent(value: unknown): value is DoneEvent {
   );
 }
 
-export function hydrateRunStateFromSession(detail: SessionDetail): RunState {
-  const { session, subtasks } = detail;
-  const doneEvent = isDoneEvent(session.result) ? session.result : null;
+function buildSpansForTurn(turn: SessionTurn, repoPath: string): TraceSpan[] {
+  const doneEvent = isDoneEvent(turn.result) ? turn.result : null;
   const spans: TraceSpan[] = [];
 
-  if (session.strategy === "direct-answer") {
+  if (turn.strategy === "direct-answer") {
     const answerPayload =
       doneEvent && doneEvent.strategy === "direct-answer" ? doneEvent : null;
-    spans.push({
-      id: "stage:direct-answer",
-      kind: "direct-answer",
-      title: "Direct Answer",
-      group: answerPayload?.group,
-      model: answerPayload?.model,
-      status: session.status === "failed" ? "failed" : "completed",
-      offsetMs: 0,
-      durationMs: session.durationMs ?? answerPayload?.durationMs ?? 0,
-      usage: answerPayload?.usage,
-      input: { userGoal: session.userGoal },
-      output: answerPayload ? { answer: answerPayload.answer } : session.result,
-      error: session.errorMessage ?? undefined,
-      raw: session.result,
-    });
-  } else {
-    const planTasksById = new Map(
-      (session.plan?.subtasks ?? []).map((t) => [t.id, t]),
+    spans.push(
+      buildDirectAnswerSpan({
+        group: answerPayload?.group,
+        model: answerPayload?.model,
+        status: turn.status === "failed" ? "failed" : "completed",
+        offsetMs: 0,
+        durationMs: turn.durationMs ?? answerPayload?.durationMs ?? 0,
+        usage: answerPayload?.usage,
+        userGoal: turn.userGoal,
+        output: answerPayload ? { answer: answerPayload.answer } : turn.result,
+        error: turn.errorMessage ?? undefined,
+        raw: turn.result,
+      }),
     );
+    return spans;
+  }
 
-    if (session.plan) {
-      spans.push({
-        id: "stage:plan",
-        kind: "plan",
-        title: `Plan · ${session.plan.subtasks.length} ${
-          session.plan.subtasks.length === 1 ? "subtarea" : "subtareas"
-        }`,
-        subtitle: session.plan.goalSummary,
-        status: "completed",
+  const planTasksById = new Map(
+    (turn.plan?.subtasks ?? []).map((t) => [t.id, t]),
+  );
+
+  if (turn.plan) {
+    spans.push(
+      buildPlanSpan({
+        plan: turn.plan,
         offsetMs: 0,
         durationMs: 0,
-        input: {
-          userGoal: session.userGoal,
-          repoPath: session.repoPath,
-        },
-        output: {
-          goalSummary: session.plan.goalSummary,
-          subtasks: session.plan.subtasks.map((s) => ({
-            id: s.id,
-            title: s.title,
-            recommendedWorker: s.recommendedWorker,
-            dependsOn: s.dependsOn,
-            complexity: s.complexity,
-          })),
-        },
-        raw: session.plan,
-      });
-    }
+        userGoal: turn.userGoal,
+        repoPath,
+        raw: turn.plan,
+      }),
+    );
+  }
 
-    const doneResults =
-      doneEvent && doneEvent.strategy !== "direct-answer"
-        ? doneEvent.results
-        : undefined;
+  const doneResults =
+    doneEvent && doneEvent.strategy !== "direct-answer"
+      ? doneEvent.results
+      : undefined;
 
-    for (const sub of subtasks) {
-      const planned = planTasksById.get(sub.taskId);
-      const taskResult = doneResults?.[sub.taskId];
-      const { group, model } = splitWorkerId(sub.workerId);
-      const offsetMs = Math.max(0, sub.createdAt - session.createdAt);
-      const isSkipped =
-        sub.status === "failed" &&
-        (sub.error?.includes("DEPENDENCY_FAILED") ?? false);
-      const spanStatus: SpanStatus = isSkipped ? "skipped" : sub.status;
+  for (const sub of turn.subtasks) {
+    const planned = planTasksById.get(sub.taskId);
+    const taskResult = doneResults?.[sub.taskId];
+    const { group, model } = splitWorkerId(sub.workerId);
+    const offsetMs = Math.max(0, sub.createdAt - turn.createdAt);
+    const isSkipped =
+      sub.status === "failed" &&
+      (sub.error?.includes("DEPENDENCY_FAILED") ?? false);
+    const spanStatus: SpanStatus = isSkipped ? "skipped" : sub.status;
 
-      spans.push({
-        id: `task:${sub.taskId}`,
-        kind: planned?.kind === "synthesis" ? "synthesis" : "subtask",
+    spans.push(
+      buildSubtaskSpan({
+        taskId: sub.taskId,
         title: sub.title,
-        subtitle: sub.taskId,
+        planned,
         group: taskResult?.group ?? group,
         model: taskResult?.model ?? model,
         status: spanStatus,
         offsetMs,
         durationMs: sub.durationMs ?? taskResult?.durationMs ?? 0,
         usage: taskResult?.usage,
-        dependsOn: planned?.dependsOn,
-        targetFiles: planned?.targetFiles,
-        input: planned
-          ? {
-              taskId: planned.id,
-              instruction: planned.instruction,
-              targetFiles: planned.targetFiles,
-              dependsOn: planned.dependsOn,
-              recommendedWorker: planned.recommendedWorker,
-              complexity: planned.complexity,
-            }
-          : { taskId: sub.taskId },
         output:
           sub.summary !== null
             ? {
@@ -152,26 +126,79 @@ export function hydrateRunStateFromSession(detail: SessionDetail): RunState {
         logEntries: parsePersistedLogs(sub.logs),
         error: sub.error ?? undefined,
         raw: taskResult ?? sub,
-      });
-    }
+      }),
+    );
   }
+
+  return spans;
+}
+
+function hydrateTurnView(turn: SessionTurn, repoPath: string): CompletedTurnView {
+  const doneEvent = isDoneEvent(turn.result) ? turn.result : null;
+  return {
+    id: turn.id,
+    turnIndex: turn.turnIndex,
+    userGoal: turn.userGoal,
+    status: turn.status,
+    strategy: turn.strategy,
+    durationMs: turn.durationMs,
+    totalUsage: doneEvent?.usage ?? null,
+    doneEvent,
+    errorMessage: turn.errorMessage,
+    spans: buildSpansForTurn(turn, repoPath),
+    events: [],
+  };
+}
+
+export function hydrateRunStateFromSession(detail: SessionDetail): RunState {
+  const { session, subtasks, turns } = detail;
+  const resolvedTurns: SessionTurn[] =
+    turns && turns.length > 0
+      ? turns
+      : [
+          {
+            id: `${session.id}:turn-1`,
+            sessionId: session.id,
+            turnIndex: 1,
+            userGoal: session.userGoal,
+            strategy: session.strategy,
+            status: session.status,
+            plan: session.plan,
+            result: session.result,
+            errorMessage: session.errorMessage,
+            durationMs: session.durationMs,
+            createdAt: session.createdAt,
+            updatedAt: session.updatedAt,
+            subtasks,
+          },
+        ];
+
+  const hydratedTurns = resolvedTurns.map((turn) =>
+    hydrateTurnView(turn, session.repoPath),
+  );
+  const latest = hydratedTurns[hydratedTurns.length - 1]!;
+  const previousTurns = hydratedTurns.slice(0, -1);
 
   return {
     status: session.status,
     request: {
-      userGoal: session.userGoal,
+      sessionId: session.id,
+      userGoal: latest.userGoal,
       repoPath: session.repoPath,
     },
     sessionId: session.id,
-    strategy: session.strategy,
+    activeTurnId: latest.id,
+    activeTurnIndex: latest.turnIndex,
+    previousTurns,
+    strategy: latest.strategy,
     startedAt: session.createdAt,
-    durationMs: session.durationMs,
-    totalUsage: doneEvent?.usage ?? null,
+    durationMs: latest.durationMs,
+    totalUsage: latest.totalUsage,
     routeEvent: null,
     planEvent: null,
-    doneEvent,
-    errorMessage: session.errorMessage,
-    spans,
+    doneEvent: latest.doneEvent,
+    errorMessage: latest.errorMessage ?? session.errorMessage,
+    spans: latest.spans,
     events: [],
   };
 }
