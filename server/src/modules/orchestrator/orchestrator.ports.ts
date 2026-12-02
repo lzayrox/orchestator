@@ -32,6 +32,7 @@ export interface OrchestratorTimer {
 export interface RouteDecision {
   strategy: SessionStrategy;
   category: RouteCategory;
+  complexity?: "low" | "medium" | "high";
   recommendedWorker: string;
   targetFiles: string[];
   reasoning: string;
@@ -47,6 +48,8 @@ export interface PlanRequest {
   userGoal: string;
   repoPath: string;
   orchestratorId?: string;
+  complexity?: "low" | "medium" | "high";
+  conversationContext?: string;
   signal?: AbortSignal;
   onProgress?: ProgressCallback;
 }
@@ -87,6 +90,7 @@ export interface PlanExecutionResult {
 }
 
 export interface OrchestrateInput {
+  sessionId?: string;
   userGoal: string;
   repoPath: string;
   routerId?: string;
@@ -101,6 +105,7 @@ export interface RouterPort {
     routerId?: string,
     signal?: AbortSignal,
     onProgress?: ProgressCallback,
+    conversationContext?: string,
   ): Promise<RouteResult>;
 }
 
@@ -121,8 +126,14 @@ export interface RunnerPort {
 
 export interface StrategyContext {
   sessionId: string;
+  turnId: string;
+  turnIndex: number;
   input: OrchestrateInput;
   decision: RouteResult;
+  conversationContext?: {
+    directAnswer?: string;
+    planner?: string;
+  };
   timer: OrchestratorTimer;
   emit: OrchestrateEventSink;
   signal?: AbortSignal;

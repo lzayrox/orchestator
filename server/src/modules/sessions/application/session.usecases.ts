@@ -53,6 +53,7 @@ export class SessionUseCases {
     sessionId: string,
   ): Promise<{ approved: true; sessionId: string; changedFiles: string[] }> {
     const detail = this.getById(sessionId);
+    const latestTurnId = detail.turns[detail.turns.length - 1]?.id;
     const { changedFiles } = await this.approval.approve(detail.session);
     this.sessions.setApproval(sessionId, null);
     this.sessions.completeSession(
@@ -60,6 +61,7 @@ export class SessionUseCases {
       detail.session.result,
       detail.session.durationMs,
       "completed",
+      latestTurnId,
     );
     return { approved: true, sessionId, changedFiles };
   }
@@ -68,19 +70,28 @@ export class SessionUseCases {
     sessionId: string,
   ): Promise<{ rejected: true; sessionId: string }> {
     const detail = this.getById(sessionId);
+    const latestTurnId = detail.turns[detail.turns.length - 1]?.id;
     await this.approval.reject(detail.session);
     this.sessions.setApproval(sessionId, null);
-    this.sessions.failSession(sessionId, "Changes rejected by user.");
+    this.sessions.failSession(
+      sessionId,
+      "Changes rejected by user.",
+      latestTurnId,
+    );
     return { rejected: true, sessionId };
   }
 
   async delete(sessionId: string): Promise<{ deleted: true }> {
     const detail = this.getById(sessionId);
     if (detail.session.approval) {
-      await this.approval.cleanup(
-        detail.session.repoPath,
-        detail.session.approval,
-      );
+      try {
+        await this.approval.cleanup(
+          detail.session.repoPath,
+          detail.session.approval,
+        );
+      } catch (err) {
+        console.warn("[sessions] Failed to cleanup staging workspace:", err);
+      }
     }
     this.sessions.deleteSession(sessionId);
     return { deleted: true };

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { DoneEvent, OrchestratorAgent } from "@orchestrator/shared";
 import { sumTokenUsage } from "../../../utils/token-usage";
+import { prependConversationContext } from "../conversation-context";
 import type {
   OrchestrationStrategy,
   StrategyContext,
@@ -38,7 +39,10 @@ export class DirectAnswerStrategy implements OrchestrationStrategy {
     const { data: reply, usage: replyUsage } =
       await answerModel.generateStructured({
         systemPrompt: await this.loadSystemPrompt(),
-        userPrompt: ctx.input.userGoal,
+        userPrompt: prependConversationContext(
+          ctx.input.userGoal,
+          ctx.conversationContext?.directAnswer,
+        ),
         schema: DirectAnswerSchema,
         signal: ctx.signal,
         onProgress: (entry) => {
@@ -65,7 +69,13 @@ export class DirectAnswerStrategy implements OrchestrationStrategy {
       usage: sumTokenUsage([ctx.decision.usage, replyUsage]),
     };
 
-    this.sessions.completeSession(ctx.sessionId, payload, durationMs);
+    this.sessions.completeSession(
+      ctx.sessionId,
+      payload,
+      durationMs,
+      "completed",
+      ctx.turnId,
+    );
     await ctx.emit("done", payload);
   }
 }

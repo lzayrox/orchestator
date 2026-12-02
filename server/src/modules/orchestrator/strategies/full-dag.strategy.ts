@@ -28,6 +28,8 @@ export class FullDagStrategy implements OrchestrationStrategy {
         userGoal: ctx.input.userGoal,
         repoPath: ctx.input.repoPath,
         orchestratorId: ctx.input.plannerId,
+        complexity: ctx.decision.complexity,
+        conversationContext: ctx.conversationContext?.planner,
         signal: ctx.signal,
         onProgress: (entry) => {
           void ctx.emit("task:progress", {

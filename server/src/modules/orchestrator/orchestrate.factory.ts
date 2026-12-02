@@ -1,5 +1,6 @@
 import type { OrchestratorAgent } from "@orchestrator/shared";
 import { MODEL_DEFAULTS } from "../../config/models";
+import type { SessionRepository } from "../sessions/session.port";
 import { sessionsRepo } from "../sessions/sqlite-session.repository";
 import { loadPrompt } from "../../prompts/loader";
 import { TaskPlanner } from "../planner/planner";
@@ -27,22 +28,29 @@ function resolveDirectAnswerModel(): OrchestratorAgent | undefined {
   return undefined;
 }
 
-export function createOrchestrateTaskUseCase(): OrchestrateTaskUseCase {
+export interface OrchestrateFactoryDeps {
+  sessions?: SessionRepository;
+}
+
+export function createOrchestrateTaskUseCase(
+  deps: OrchestrateFactoryDeps = {},
+): OrchestrateTaskUseCase {
+  const sessions = deps.sessions ?? sessionsRepo;
   const router = new TaskRouter();
   const planner = new TaskPlanner();
   const runner = new DagRunner();
   const planExecutor = new PlanExecutionService({
     runner,
-    sessions: sessionsRepo,
+    sessions,
     staging: sessionStagingAdapter,
   });
 
   return new OrchestrateTaskUseCase({
     router,
-    sessions: sessionsRepo,
+    sessions,
     strategies: [
       new DirectAnswerStrategy({
-        sessions: sessionsRepo,
+        sessions,
         resolveModel: resolveDirectAnswerModel,
         loadSystemPrompt: () => loadPrompt("direct-answer"),
       }),

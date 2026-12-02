@@ -1,11 +1,16 @@
-import type { OrchestrateEventSink, SessionStrategy } from "@orchestrator/shared";
+import type {
+  OrchestrateEventSink,
+  SessionStrategy,
+  SessionTurn,
+} from "@orchestrator/shared";
 import { measureAsync, startTimer } from "../../utils/timer";
+import type { SessionRepository } from "../sessions/session.port";
+import { buildConversationContext } from "./conversation-context";
 import type {
   OrchestrateInput,
   OrchestrationStrategy,
   RouterPort,
 } from "./orchestrator.ports";
-import type { SessionRepository } from "../sessions/session.port";
 
 export type { OrchestrateInput };
 
@@ -31,16 +36,74 @@ export class OrchestrateTaskUseCase {
     emit: OrchestrateEventSink,
     signal?: AbortSignal,
   ): Promise<string> {
-    const sessionId = crypto.randomUUID();
+    const requestedSessionId = input.sessionId?.trim() || undefined;
+    const sessionId = requestedSessionId ?? crypto.randomUUID();
+    const turnId = crypto.randomUUID();
     const timer = startTimer();
-    this.sessions.createSession(sessionId, input.userGoal, input.repoPath);
+    let turnIndex = 1;
+    let previousTurns: SessionTurn[] = [];
+    let effectiveInput: OrchestrateInput = input;
+    let sessionCreatedOrTurnStarted = false;
 
     try {
       if (signal?.aborted) {
         throw new Error("Execution aborted by client.");
       }
 
-      await emit("session", { sessionId, timestamp: Date.now() });
+      if (requestedSessionId) {
+        const existing = this.sessions.getSession(requestedSessionId);
+        if (!existing) {
+          throw new Error("Session not found.");
+        }
+        if (existing.session.status === "running") {
+          throw new Error("Session is currently running.");
+        }
+        if (existing.session.status === "awaiting_approval") {
+          throw new Error(
+            "Session has pending changes awaiting approval. Approve or discard them before continuing.",
+          );
+        }
+        effectiveInput = {
+          ...input,
+          repoPath: existing.session.repoPath,
+        };
+        previousTurns = existing.turns ?? [];
+        turnIndex = previousTurns.length + 1;
+        this.sessions.createTurn?.(
+          sessionId,
+          turnId,
+          turnIndex,
+          effectiveInput.userGoal,
+        );
+        sessionCreatedOrTurnStarted = true;
+      } else {
+        this.sessions.createSession(
+          sessionId,
+          effectiveInput.userGoal,
+          effectiveInput.repoPath,
+        );
+        this.sessions.createTurn?.(
+          sessionId,
+          turnId,
+          1,
+          effectiveInput.userGoal,
+        );
+        sessionCreatedOrTurnStarted = true;
+      }
+
+      await emit("session", {
+        sessionId,
+        turnId,
+        turnIndex,
+        timestamp: Date.now(),
+      });
+
+      const routerContext = buildConversationContext(previousTurns, "router");
+      const directAnswerContext = buildConversationContext(
+        previousTurns,
+        "direct-answer",
+      );
+      const plannerContext = buildConversationContext(previousTurns, "planner");
 
       const { value: decision, durationMs: routeDurationMs } =
         await measureAsync(() =>
@@ -54,6 +117,7 @@ export class OrchestrateTaskUseCase {
                 entry,
               });
             },
+            routerContext,
           ),
         );
 
@@ -61,7 +125,7 @@ export class OrchestrateTaskUseCase {
         throw new Error("Execution aborted by client.");
       }
 
-      this.sessions.setRoute(sessionId, decision.strategy);
+      this.sessions.setRoute(sessionId, decision.strategy, turnId);
       await emit("route", { ...decision, durationMs: routeDurationMs });
 
       const handler = this.strategies.get(decision.strategy);
@@ -77,8 +141,14 @@ export class OrchestrateTaskUseCase {
 
       await handler.execute({
         sessionId,
-        input,
+        turnId,
+        turnIndex,
+        input: effectiveInput,
         decision,
+        conversationContext: {
+          directAnswer: directAnswerContext,
+          planner: plannerContext,
+        },
         timer,
         emit,
         signal,
@@ -91,7 +161,9 @@ export class OrchestrateTaskUseCase {
         : err instanceof Error
           ? err.message
           : String(err);
-      this.sessions.failSession(sessionId, message);
+      if (sessionCreatedOrTurnStarted) {
+        this.sessions.failSession(sessionId, message, turnId);
+      }
       await emit("error", { sessionId, message });
       return sessionId;
     }

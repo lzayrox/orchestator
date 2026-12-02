@@ -37,7 +37,7 @@ export class PlanExecutionService {
     strategy: "single-worker" | "full-dag",
     plan: PlanEvent,
   ): Promise<void> {
-    this.sessions.setPlan(ctx.sessionId, plan);
+    this.sessions.setPlan(ctx.sessionId, plan, ctx.turnId);
     await ctx.emit("plan", plan);
 
     let staging: SessionStagingHandle | null = null;
@@ -69,6 +69,7 @@ export class PlanExecutionService {
               task.id,
               task.title,
               workerId,
+              ctx.turnId,
             );
             void ctx.emit("task:start", {
               taskId: task.id,
@@ -82,11 +83,17 @@ export class PlanExecutionService {
               ctx.sessionId,
               taskId,
               formatProgressLogEntry(entry),
+              ctx.turnId,
             );
             void ctx.emit("task:progress", { taskId, entry });
           },
           onTaskComplete: (task: Subtask, result: WorkerTaskOutput) => {
-            this.sessions.completeSubtask(ctx.sessionId, task.id, result);
+            this.sessions.completeSubtask(
+              ctx.sessionId,
+              task.id,
+              result,
+              ctx.turnId,
+            );
             void ctx.emit("task:complete", { taskId: task.id, result });
           },
           onTaskSkipped: (task, workerId, meta, failedDependencies, result) => {
@@ -97,6 +104,7 @@ export class PlanExecutionService {
               task.title,
               workerId,
               reason,
+              ctx.turnId,
             );
             void ctx.emit("task:skipped", {
               taskId: task.id,
@@ -155,6 +163,7 @@ export class PlanExecutionService {
         donePayload,
         durationMs,
         finalStatus,
+        ctx.turnId,
       );
       await ctx.emit("done", donePayload);
     } finally {

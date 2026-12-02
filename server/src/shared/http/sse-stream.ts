@@ -16,6 +16,7 @@ export function streamOrchestrateSSE(
   return streamSSE(c, async (stream) => {
     let writeQueue: Promise<void> = Promise.resolve();
     let closed = false;
+    let currentSessionId = "";
 
     const abortController = new AbortController();
     const triggerAbort = () => {
@@ -37,6 +38,9 @@ export function streamOrchestrateSSE(
       event: K,
       data: OrchestrateEventMap[K],
     ) => {
+      if (event === "session") {
+        currentSessionId = (data as OrchestrateEventMap["session"]).sessionId;
+      }
       const next = writeQueue.then(async () => {
         if (closed) return;
         await stream.writeSSE({ event, data: JSON.stringify(data) });
@@ -52,6 +56,13 @@ export function streamOrchestrateSSE(
     try {
       await handler(emit, abortController.signal);
       await writeQueue;
+    } catch (err) {
+      if (!closed) {
+        const message =
+          err instanceof Error ? err.message : String(err);
+        await emit("error", { sessionId: currentSessionId, message });
+        await writeQueue;
+      }
     } finally {
       closed = true;
       clearInterval(heartbeat);

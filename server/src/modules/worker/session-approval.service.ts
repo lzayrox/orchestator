@@ -94,12 +94,18 @@ export async function createSessionStaging(
   }
 
   const tempPath = join(tmpdir(), `orch-session-dir-${slug}`);
-  await mkdir(tempPath, { recursive: true });
-  await cp(repoPath, tempPath, {
-    recursive: true,
-    filter: (src) => shouldCopyEntry(repoPath, src),
-  });
-  const baseline = await snapshotDirectory(tempPath);
+  let baseline: Map<string, string>;
+  try {
+    await mkdir(tempPath, { recursive: true });
+    await cp(repoPath, tempPath, {
+      recursive: true,
+      filter: (src) => shouldCopyEntry(repoPath, src),
+    });
+    baseline = await snapshotDirectory(tempPath);
+  } catch (err) {
+    await rm(tempPath, { recursive: true, force: true }).catch(() => undefined);
+    throw err;
+  }
 
   return {
     strategyId: "temp-copy",

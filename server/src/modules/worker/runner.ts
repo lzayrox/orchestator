@@ -12,6 +12,10 @@ import type {
   WorkerMeta,
   WorkspaceOptions,
 } from "../orchestrator/orchestrator.ports";
+import {
+  buildRepoGraph,
+} from "../repo-graph/repo-graph.builder";
+import { formatNeighborhood } from "../repo-graph/repo-graph.formatter";
 import { workspaceManager } from "./workspace";
 import { startTimer } from "../../utils/timer";
 
@@ -70,6 +74,15 @@ export class DagRunner {
     const completed = new Set<string>();
     const failed = new Set<string>();
     const results: Record<string, WorkerTaskOutput> = {};
+    const tasksById = new Map<string, Subtask>(
+      plan.subtasks.map((t) => [t.id, t]),
+    );
+    const needsRepoGraph = plan.subtasks.some(
+      (t) => t.targetFiles.length > 0 || t.kind === "synthesis",
+    );
+    const repoGraph = needsRepoGraph
+      ? await buildRepoGraph(repoPath).catch(() => null)
+      : null;
 
     const skipTask = (
       id: string,
@@ -138,6 +151,16 @@ export class DagRunner {
         let preserveWorkspace = false;
 
         try {
+          const graphTargets =
+            task.kind === "synthesis" && task.targetFiles.length === 0
+              ? task.dependsOn.flatMap(
+                  (depId) => tasksById.get(depId)?.targetFiles ?? [],
+                )
+              : task.targetFiles;
+          const graphContext = repoGraph
+            ? formatNeighborhood(repoGraph, graphTargets)
+            : "";
+
           const depContext = task.dependsOn
             .map((depId) =>
               results[depId]
@@ -146,6 +169,10 @@ export class DagRunner {
             )
             .filter(Boolean)
             .join("\n\n");
+
+          const systemContext =
+            [graphContext, depContext].filter(Boolean).join("\n\n") ||
+            undefined;
 
           const output = await worker.executeTask(
             {
@@ -161,7 +188,7 @@ export class DagRunner {
                     ? 5
                     : undefined,
               worktreePath: workspace.path,
-              systemContext: depContext || undefined,
+              systemContext,
               timeoutMs: TIMEOUT_BY_COMPLEXITY[task.complexity],
             },
             (entry) => options?.callbacks?.onTaskProgress?.(task.id, entry),

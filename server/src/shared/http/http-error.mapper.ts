@@ -20,8 +20,16 @@ export function mapDomainErrorToHttp(err: unknown): HttpErrorResponse {
     return { status, body: { error: err.message } };
   }
 
+  console.error("[http-error]", err);
+  const message =
+    process.env.NODE_ENV === "production"
+      ? "Internal server error"
+      : err instanceof Error
+        ? err.message
+        : String(err);
+
   return {
     status: 500,
-    body: { error: err instanceof Error ? err.message : String(err) },
+    body: { error: message },
   };
 }
