@@ -13,10 +13,11 @@ export function streamOrchestrateSSE(
   handler: (emit: OrchestrateEventSink, signal: AbortSignal) => Promise<void>,
   heartbeatIntervalMs: number = DEFAULT_HEARTBEAT_INTERVAL_MS,
 ) {
-  return streamSSE(c, async (stream) => {
+  const response = streamSSE(c, async (stream) => {
     let writeQueue: Promise<void> = Promise.resolve();
     let closed = false;
     let currentSessionId = "";
+    let eventId = 0;
 
     const abortController = new AbortController();
     const triggerAbort = () => {
@@ -41,11 +42,24 @@ export function streamOrchestrateSSE(
       if (event === "session") {
         currentSessionId = (data as OrchestrateEventMap["session"]).sessionId;
       }
+      if (closed) {
+        return Promise.resolve();
+      }
+
       const next = writeQueue.then(async () => {
         if (closed) return;
-        await stream.writeSSE({ event, data: JSON.stringify(data) });
+        try {
+          eventId += 1;
+          await stream.writeSSE({
+            id: String(eventId),
+            event,
+            data: JSON.stringify(data),
+          });
+        } catch {
+          triggerAbort();
+        }
       });
-      writeQueue = next.catch(() => {});
+      writeQueue = next;
       return next;
     };
 
@@ -58,8 +72,7 @@ export function streamOrchestrateSSE(
       await writeQueue;
     } catch (err) {
       if (!closed) {
-        const message =
-          err instanceof Error ? err.message : String(err);
+        const message = err instanceof Error ? err.message : String(err);
         await emit("error", { sessionId: currentSessionId, message });
         await writeQueue;
       }
@@ -69,4 +82,8 @@ export function streamOrchestrateSSE(
       reqSignal.removeEventListener("abort", triggerAbort);
     }
   });
+
+  response.headers.set("Cache-Control", "no-cache, no-transform");
+  response.headers.set("X-Accel-Buffering", "no");
+  return response;
 }
