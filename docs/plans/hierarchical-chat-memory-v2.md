@@ -28,6 +28,7 @@ Construida directamente sobre la base `v1` (`session_turns` + `ConversationConte
 CREATE TABLE IF NOT EXISTS session_memory_slots (
   session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
   topic_key TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'done' CHECK (status IN ('planned', 'in_progress', 'done', 'blocked')),
   summary TEXT NOT NULL,
   changed_files_json TEXT NOT NULL DEFAULT '[]',
   last_turn_id TEXT NOT NULL,
@@ -60,7 +61,18 @@ Los **workers** siguen sin recibir historial de chat: el Planner traduce el cont
 
 ---
 
-## 6. Mejoras opcionales futuras (v3)
+## 6. Evolución natural: Planificador de Tareas Vivo (Task Slots)
 
-- **Inspector de Memory Slots en UI:** mostrar en `RightDebugDrawer` una pestaña o sección con los `topic_key` vigentes (el `HEAD` de la sesión) y permitir editarlos o limpiarlos manualmente.
+Al incluir `status` (`planned | in_progress | done | blocked`) en `session_memory_slots`, la misma tabla de memoria jerárquica funciona como un **tablero de tareas / roadmap vivo** dentro de la conversación:
+
+- **Turno de planificación:** el usuario pide planear un feature grande (ej. *"Planea JWT + RBAC"*). El orquestador crea varios slots en estado `planned` (`auth-domain`, `jwt-strategy`, `rbac-guards`).
+- **Turnos de ejecución incremental:** el usuario pide implementar un slot puntual (*"Implementa `auth-domain`"* o *"Sigue con lo siguiente"*). Al completar el DAG, ese slot pasa a `done` con su resumen real y `changed_files`.
+- **Estado siempre sincronizado:** el Router y el Planner reciben qué slots están `done`, `in_progress` o `planned` dentro de `[Active Session State]`, evitando repetir trabajo o perder el hilo en features largos.
+- **UI (checklist interactivo):** mostrar los slots en el sidebar o en `RightDebugDrawer` como un checklist/mini-kanban de la sesión, permitiendo lanzar directamente cualquier slot `planned` con un clic.
+
+---
+
+## 7. Mejoras opcionales futuras (v3)
+
+- **Edición manual de slots:** permitir editar, marcar como `done` o eliminar `topic_key` desde la UI para corregir el estado vigente (`HEAD`) manualmente.
 - **Compactación automática:** si el número de slots supera el presupuesto de caracteres, comprimir los menos recientes con `odu:gemma-4-31b` (gratis).
