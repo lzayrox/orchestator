@@ -11,6 +11,29 @@ interface MarkdownProps {
 
 const BR_TAG_RE = /<br\s*\/?>/gi;
 
+const INLINE_LATEX_REPLACEMENTS: ReadonlyArray<[RegExp, string]> = [
+  [/\$(?:\\|[\r\n])?rightarrow\$/g, "→"],
+  [/\$(?:\\|[\r\n])?ightarrow\$/g, "→"],
+  [/\$(?:\\)?leftarrow\$/g, "←"],
+  [/\$(?:\\)?leftrightarrow\$/g, "↔"],
+  [/\$(?:\\)?Rightarrow\$/g, "⇒"],
+  [/\$(?:\\)?Leftarrow\$/g, "⇐"],
+  [/\$(?:\\)?Leftrightarrow\$/g, "⇔"],
+  [/\$(?:\\)?to\$/g, "→"],
+];
+
+function normalizeMarkdown(text: string): string {
+  let normalized = text
+    .replace(/\u00A0/g, " ")
+    .replace(/[\u200B\uFEFF]/g, "")
+    .replace(/^\\(#{1,6})\s+/gm, "$1 ");
+
+  for (const [pattern, replacement] of INLINE_LATEX_REPLACEMENTS) {
+    normalized = normalized.replace(pattern, replacement);
+  }
+  return normalized;
+}
+
 function renderWithLineBreaks(node: ReactNode): ReactNode {
   if (typeof node === "string") {
     if (!BR_TAG_RE.test(node)) return node;
@@ -77,12 +100,12 @@ function CodeBlock({
           {copied ? (
             <>
               <Check className="h-3 w-3 text-emerald-400" />
-              Copiado
+              Copied
             </>
           ) : (
             <>
               <Copy className="h-3 w-3" />
-              Copiar
+              Copy
             </>
           )}
         </button>
@@ -216,7 +239,7 @@ export function Markdown({ content, className }: MarkdownProps) {
         remarkPlugins={[remarkGfm]}
         components={MARKDOWN_COMPONENTS}
       >
-        {content}
+        {normalizeMarkdown(content)}
       </ReactMarkdown>
     </div>
   );

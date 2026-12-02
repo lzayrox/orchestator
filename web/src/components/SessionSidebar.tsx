@@ -15,9 +15,11 @@ import {
   X,
 } from "lucide-react";
 import type { Session, SessionStatus } from "@orchestrator/shared";
-import type { ConnectionConfig, ProviderOption } from "../types/workbench";
-import { cn } from "../utils/cn";
-import { formatDuration } from "../utils/format";
+import type { ConnectionConfig } from "@/types/connection";
+import type { ProviderOption } from "@/types/provider";
+import { cn } from "@/utils/cn";
+import { formatDuration } from "@/utils/format";
+import { normalizeProjectPath, repoBasename } from "@/utils/projectPaths";
 import { Button, CountBadge, Input, SelectMenu } from "./ui";
 
 interface SessionSidebarProps {
@@ -66,18 +68,6 @@ const STATUS_DOT: Record<SessionStatus, string> = {
   failed: "bg-rose-400",
 };
 
-function normalizePath(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return "";
-  return trimmed.replace(/\/+$/, "") || "/";
-}
-
-function repoBasename(repoPath: string): string {
-  const cleaned = normalizePath(repoPath);
-  const parts = cleaned.split("/");
-  return parts[parts.length - 1] || cleaned;
-}
-
 export function SessionSidebar({
   config,
   onSaveConfig,
@@ -117,14 +107,16 @@ export function SessionSidebar({
     Record<string, boolean>
   >({});
 
-  const normalizedActiveRepo = normalizePath(activeRepoPath);
+  const normalizedActiveRepo = normalizeProjectPath(activeRepoPath);
 
   const projectGroups = useMemo<ProjectGroup[]>(() => {
-    const savedSet = new Set(savedProjects.map(normalizePath).filter(Boolean));
+    const savedSet = new Set(
+      savedProjects.map(normalizeProjectPath).filter(Boolean),
+    );
     const map = new Map<string, ProjectGroup>();
 
     const ensure = (rawPath: string) => {
-      const path = normalizePath(rawPath);
+      const path = normalizeProjectPath(rawPath);
       if (!path) return null;
       let group = map.get(path);
       if (!group) {
@@ -175,7 +167,7 @@ export function SessionSidebar({
 
   const handleAddProjectSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    const cleaned = normalizePath(draftProjectPath);
+    const cleaned = normalizeProjectPath(draftProjectPath);
     if (!cleaned) return;
     onAddProject(cleaned);
     setDraftProjectPath("");
@@ -206,8 +198,8 @@ export function SessionSidebar({
           <button
             type="button"
             onClick={onTogglePanel}
-            title={panelOpen ? "Ocultar sesiones" : "Mostrar sesiones"}
-            aria-label={panelOpen ? "Ocultar sesiones" : "Mostrar sesiones"}
+            title={panelOpen ? "Hide sessions" : "Show sessions"}
+            aria-label={panelOpen ? "Hide sessions" : "Show sessions"}
             className={cn(
               "flex h-8 w-8 items-center justify-center rounded-lg transition-all",
               panelOpen
@@ -222,8 +214,8 @@ export function SessionSidebar({
             type="button"
             disabled={isRunning}
             onClick={onNewSession}
-            title="Nueva sesion"
-            aria-label="Nueva sesion"
+            title="New session"
+            aria-label="New session"
             className="mt-1 flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-elevated/60 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
           >
             <SquarePen className="h-4 w-4" />
@@ -236,8 +228,8 @@ export function SessionSidebar({
             onClick={onReloadProviders}
             title={
               providersError
-                ? "Sin conexion"
-                : `${availableCount}/${providers.length} modelos activos`
+                ? "Disconnected"
+                : `${availableCount}/${providers.length} active models`
             }
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-surface/60 transition hover:border-line-strong"
           >
@@ -261,8 +253,8 @@ export function SessionSidebar({
               setDraftToken(config.apiToken);
               setSettingsOpen((prev) => !prev);
             }}
-            title="Configuracion y modelos"
-            aria-label="Configuracion y modelos"
+            title="Settings & models"
+            aria-label="Settings & models"
             className={cn(
               "relative flex h-8 w-8 items-center justify-center rounded-lg transition-colors",
               settingsOpen
@@ -292,7 +284,7 @@ export function SessionSidebar({
               variant="ghost"
               size="xs"
               onClick={onReload}
-              aria-label="Recargar sesiones"
+              aria-label="Reload sessions"
               className="px-1.5"
             >
               <RefreshCw
@@ -304,7 +296,7 @@ export function SessionSidebar({
           <div className="flex items-center justify-between px-3.5 pb-2 pt-3">
             <div className="flex items-center gap-2">
               <span className="text-xs font-medium text-ink-subtle">
-                Proyectos
+                Projects
               </span>
               <CountBadge
                 count={projectGroups.length}
@@ -315,8 +307,8 @@ export function SessionSidebar({
             <button
               type="button"
               onClick={() => setAddingProject((prev) => !prev)}
-              title="Nuevo proyecto"
-              aria-label="Nuevo proyecto"
+              title="New project"
+              aria-label="New project"
               className={cn(
                 "flex h-6 w-6 items-center justify-center rounded-md transition-colors",
                 addingProject
@@ -339,7 +331,7 @@ export function SessionSidebar({
                 autoFocus
                 value={draftProjectPath}
                 onChange={(e) => setDraftProjectPath(e.target.value)}
-                placeholder="/home/usuario/Projects/mi-repo"
+                placeholder="/home/user/Projects/my-repo"
                 className="py-1.5 font-mono text-[11px]"
               />
               <div className="flex items-center justify-end gap-1.5">
@@ -352,7 +344,7 @@ export function SessionSidebar({
                     setDraftProjectPath("");
                   }}
                 >
-                  Cancelar
+                  Cancel
                 </Button>
                 <Button
                   type="submit"
@@ -360,7 +352,7 @@ export function SessionSidebar({
                   size="xs"
                   disabled={!draftProjectPath.trim()}
                 >
-                  Agregar
+                  Add
                 </Button>
               </div>
             </form>
@@ -375,7 +367,7 @@ export function SessionSidebar({
           <div className="flex-1 space-y-1.5 overflow-y-auto px-2 pb-4">
             {projectGroups.length === 0 && !loading ? (
               <p className="px-2 py-6 text-center text-xs text-ink-faint">
-                Agrega un proyecto para comenzar.
+                Add a project to get started.
               </p>
             ) : (
               projectGroups.map((project) => {
@@ -446,8 +438,8 @@ export function SessionSidebar({
                             }));
                             onNewSessionForProject(project.path);
                           }}
-                          title={`Nueva sesion en ${project.name}`}
-                          aria-label={`Nueva sesion en ${project.name}`}
+                          title={`New session in ${project.name}`}
+                          aria-label={`New session in ${project.name}`}
                           className="inline-flex h-5 w-5 items-center justify-center rounded text-ink-faint transition hover:bg-canvas hover:text-ink disabled:pointer-events-none"
                         >
                           <Plus className="h-3 w-3" />
@@ -460,8 +452,8 @@ export function SessionSidebar({
                               event.stopPropagation();
                               onRemoveProject(project.path);
                             }}
-                            title={`Quitar ${project.name}`}
-                            aria-label={`Quitar ${project.name}`}
+                            title={`Remove ${project.name}`}
+                            aria-label={`Remove ${project.name}`}
                             className="inline-flex h-5 w-5 items-center justify-center rounded text-ink-faint transition hover:bg-canvas hover:text-rose-400"
                           >
                             <Trash2 className="h-3 w-3" />
@@ -474,7 +466,7 @@ export function SessionSidebar({
                       <div className="ml-3.5 space-y-0.5 border-l border-line/70 pl-2">
                         {project.sessions.length === 0 ? (
                           <p className="px-2 py-1 text-[11px] text-ink-faint">
-                            Sin sesiones
+                            No sessions
                           </p>
                         ) : (
                           project.sessions.map((session) => {
@@ -524,7 +516,7 @@ export function SessionSidebar({
                                     event.stopPropagation();
                                     onDeleteSession(session.id);
                                   }}
-                                  aria-label="Eliminar sesion"
+                                  aria-label="Delete session"
                                   className="hidden shrink-0 rounded p-1 text-ink-faint transition hover:bg-canvas hover:text-rose-400 group-hover:inline-flex disabled:pointer-events-none"
                                 >
                                   <Trash2 className="h-3 w-3" />
@@ -550,7 +542,7 @@ export function SessionSidebar({
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-ink">
-              Configuracion
+              Settings
             </span>
             <button
               type="button"
@@ -613,11 +605,11 @@ export function SessionSidebar({
           <div className="flex items-center justify-between pt-1">
             <span className="font-mono text-[11px] text-ink-muted">
               {providersError
-                ? "Sin conexion"
-                : `${availableCount}/${providers.length} modelos`}
+                ? "Disconnected"
+                : `${availableCount}/${providers.length} models`}
             </span>
             <Button type="submit" variant="primary" size="xs">
-              Guardar
+              Save
             </Button>
           </div>
         </form>

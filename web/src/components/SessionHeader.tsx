@@ -1,6 +1,14 @@
-import { Clock, Coins, FolderGit2, GitBranch } from "lucide-react";
-import type { RunState } from "../types/workbench";
-import { formatDuration, formatNumber } from "../utils/format";
+import { useState } from "react";
+import {
+  Check,
+  Clock,
+  Coins,
+  Copy,
+  FolderGit2,
+  GitBranch,
+} from "lucide-react";
+import type { RunState } from "@/types/run";
+import { formatDuration, formatNumber } from "@/utils/format";
 import { Badge, type BadgeTone } from "./ui";
 
 interface SessionHeaderProps {
@@ -23,11 +31,29 @@ export function SessionHeader({
   liveElapsedMs,
   repoPath,
 }: SessionHeaderProps) {
+  const [copiedId, setCopiedId] = useState(false);
+
   const shownDuration =
     runState.status === "running" ? liveElapsedMs : runState.durationMs;
   const usage = runState.totalUsage;
-  const title = runState.request?.userGoal?.trim() || "Nueva ejecucion";
+  const title =
+    runState.previousTurns[0]?.userGoal?.trim() ||
+    runState.request?.userGoal?.trim() ||
+    "New run";
+  const turnCount = runState.previousTurns.length + (runState.request ? 1 : 0);
   const activeRepo = runState.request?.repoPath || repoPath;
+  const sessionId = runState.sessionId;
+
+  const handleCopySessionId = async () => {
+    if (!sessionId) return;
+    try {
+      await navigator.clipboard.writeText(sessionId);
+      setCopiedId(true);
+      setTimeout(() => setCopiedId(false), 1500);
+    } catch {
+      setCopiedId(false);
+    }
+  };
   const usageTitle = usage
     ? `in ${formatNumber(usage.inputTokens)} · out ${formatNumber(usage.outputTokens)}${
         usage.cachedInputTokens !== undefined
@@ -46,6 +72,11 @@ export function SessionHeader({
         <h1 className="truncate text-sm font-semibold tracking-tight text-ink">
           {title}
         </h1>
+        {turnCount > 1 && (
+          <span className="shrink-0 rounded-md border border-line bg-canvas/80 px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
+            {turnCount} turns
+          </span>
+        )}
         {activeRepo && (
           <span
             title={activeRepo}
@@ -54,6 +85,21 @@ export function SessionHeader({
             <FolderGit2 className="h-3 w-3 shrink-0 text-ink-faint" />
             <span className="truncate">{activeRepo}</span>
           </span>
+        )}
+        {sessionId && (
+          <button
+            type="button"
+            onClick={() => void handleCopySessionId()}
+            title={`Copy sessionId: ${sessionId}`}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line bg-canvas/80 px-2 py-0.5 font-mono text-[11px] text-ink-muted transition-colors hover:border-line-strong hover:text-ink"
+          >
+            <span>{sessionId.slice(0, 8)}</span>
+            {copiedId ? (
+              <Check className="h-3 w-3 text-emerald-400" />
+            ) : (
+              <Copy className="h-3 w-3 text-ink-faint" />
+            )}
+          </button>
         )}
       </div>
 

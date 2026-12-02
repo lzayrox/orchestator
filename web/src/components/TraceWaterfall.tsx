@@ -6,8 +6,8 @@ import {
   SkipForward,
   XCircle,
 } from "lucide-react";
-import type { SpanKind, SpanStatus, TraceSpan } from "../types/workbench";
-import { formatDuration, formatTokensCompact } from "../utils/format";
+import type { SpanKind, SpanStatus, TraceSpan } from "@/types/trace";
+import { formatDuration, formatTokensCompact } from "@/utils/format";
 import { Badge, Panel } from "./ui";
 import type { BadgeTone } from "./ui";
 
@@ -108,11 +108,11 @@ export function TraceWaterfall({
           <Layers className="h-5 w-5 stroke-[1.75]" />
         </div>
         <p className="text-sm font-medium text-ink-secondary">
-          Sin ejecucion activa
+          No active run
         </p>
         <p className="mt-1 max-w-sm text-xs leading-relaxed text-ink-muted">
-          Ejecuta una tarea para visualizar el waterfall de etapas (route, plan
-          y subtareas) con tiempos y consumo de tokens.
+          Run a task to visualize the stage waterfall (route, plan, and
+          subtasks) with timings and token usage.
         </p>
       </Panel>
     );
@@ -121,7 +121,7 @@ export function TraceWaterfall({
   return (
     <Panel as="section" className="overflow-hidden">
       <div className="grid grid-cols-[minmax(280px,1fr)_minmax(240px,1.15fr)] items-center gap-5 border-b border-line bg-surface/80 px-5 py-3 text-xs font-medium text-ink-muted">
-        <span>Etapa / Modelo / Tokens</span>
+        <span>Stage / Model / Tokens</span>
         <div className="relative h-4 font-mono text-xs text-ink-faint">
           {ticks.map((ratio) => (
             <span
@@ -242,7 +242,7 @@ export function TraceWaterfall({
 
                 <div className="flex items-center justify-between font-mono text-[11px] text-ink-faint">
                   <span>
-                    inicio{" "}
+                    start{" "}
                     <span className="text-ink-muted">
                       +{formatDuration(span.offsetMs)}
                     </span>

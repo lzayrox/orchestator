@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Check, ChevronDown, ChevronRight, Copy } from "lucide-react";
 import type { OrchestrateEventName } from "@orchestrator/shared";
-import type { LoggedEvent } from "../types/workbench";
+import type { LoggedEvent } from "@/types/orchestrate";
 import { Badge, Button, Checkbox, CountBadge, Panel } from "./ui";
 import type { BadgeTone } from "./ui";
 
@@ -31,7 +31,7 @@ function summarizeEvent(entry: LoggedEvent): string {
         entry.data.usage ? ` · ${entry.data.usage.totalTokens} tok` : ""
       }`;
     case "plan":
-      return `${entry.data.subtasks.length} subtareas (${entry.data.source}) · ${entry.data.group}/${entry.data.model} · ${entry.data.durationMs}ms${
+      return `${entry.data.subtasks.length} subtasks (${entry.data.source}) · ${entry.data.group}/${entry.data.model} · ${entry.data.durationMs}ms${
         entry.data.usage ? ` · ${entry.data.usage.totalTokens} tok` : ""
       }`;
     case "task:start":
@@ -112,7 +112,7 @@ export function SseEventStream({ events }: SseEventStreamProps) {
             active={filter === "all"}
             onClick={() => setFilter("all")}
           >
-            Todos
+            All
             <CountBadge count={events.length} active={filter === "all"} />
           </Button>
 
@@ -134,14 +134,13 @@ export function SseEventStream({ events }: SseEventStreamProps) {
         <Checkbox
           checked={hidePings}
           onCheckedChange={setHidePings}
-          label="Ocultar pings"
+          label="Hide pings"
         />
       </div>
 
       {filtered.length === 0 ? (
         <div className="px-6 py-16 text-center text-sm text-ink-muted">
-          Ejecuta una solicitud arriba para inspeccionar el stream SSE en tiempo
-          real.
+          Run a request above to inspect the real-time SSE stream.
         </div>
       ) : (
         <div className="max-h-[600px] divide-y divide-line/70 overflow-y-auto">
@@ -189,12 +188,12 @@ export function SseEventStream({ events }: SseEventStreamProps) {
                         {copiedSeq === entry.seq ? (
                           <>
                             <Check className="h-3.5 w-3.5 text-accent-bright" />
-                            Copiado
+                            Copied
                           </>
                         ) : (
                           <>
                             <Copy className="h-3.5 w-3.5" />
-                            Copiar JSON
+                            Copy JSON
                           </>
                         )}
                       </Button>

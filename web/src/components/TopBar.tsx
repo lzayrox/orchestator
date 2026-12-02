@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Activity, RefreshCw, Settings, X } from "lucide-react";
-import type { ConnectionConfig, ProviderOption } from "../types/workbench";
+import type { ConnectionConfig } from "@/types/connection";
+import type { ProviderOption } from "@/types/provider";
 import { Button, Input } from "./ui";
 
 interface TopBarProps {
@@ -59,8 +60,8 @@ export function TopBar({
               }`}
             />
             {providersError
-              ? "Sin conexion"
-              : `${availableCount}/${providers.length} modelos activos`}
+              ? "Disconnected"
+              : `${availableCount}/${providers.length} active models`}
             <RefreshCw
               className={`h-3.5 w-3.5 text-ink-muted ${providersLoading ? "animate-spin" : ""}`}
             />
@@ -79,7 +80,7 @@ export function TopBar({
             ) : (
               <Settings className="h-4 w-4" />
             )}
-            Conexion
+            Connection
           </Button>
         </div>
       </div>
@@ -104,7 +105,7 @@ export function TopBar({
             </label>
             <label className="block space-y-1.5">
               <span className="text-sm font-medium text-ink-muted">
-                API Token (opcional)
+                API Token (optional)
               </span>
               <Input
                 type="password"
@@ -115,7 +116,7 @@ export function TopBar({
               />
             </label>
             <Button type="submit" variant="primary" size="sm">
-              Guardar
+              Save
             </Button>
           </div>
           {providersError && (

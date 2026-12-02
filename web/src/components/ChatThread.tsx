@@ -1,20 +1,28 @@
 import { useState } from "react";
-import {
-  Activity,
-  Check,
-  ChevronRight,
-  Copy,
-  Layers,
-  Loader2,
-} from "lucide-react";
-import type { RunState, TraceSpan } from "../types/workbench";
-import { formatDuration } from "../utils/format";
+import { Activity, AlertCircle, Check, Copy } from "lucide-react";
+import type { DoneEvent, SessionStrategy } from "@orchestrator/shared";
+import type { RunState, RunStatus } from "@/types/run";
+import type { TraceSpan } from "@/types/trace";
+import { formatDuration } from "@/utils/format";
+import { ActivityTimeline } from "./ActivityTimeline";
 import { Markdown } from "./ui";
 
 interface ChatThreadProps {
   runState: RunState;
   liveElapsedMs: number;
-  onOpenTraces: () => void;
+  onOpenTraces: (turnId: string | null) => void;
+}
+
+interface TurnRenderData {
+  id: string;
+  userGoal: string;
+  status: RunStatus;
+  strategy: SessionStrategy | null;
+  durationMs: number | null;
+  doneEvent: DoneEvent | null;
+  errorMessage: string | null;
+  spans: TraceSpan[];
+  isActive: boolean;
 }
 
 interface ResolvedAnswer {
@@ -28,8 +36,8 @@ function readStringField(obj: unknown, key: string): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-function resolveFinalAnswer(runState: RunState): ResolvedAnswer | null {
-  const { doneEvent, spans } = runState;
+function resolveFinalAnswer(turn: TurnRenderData): ResolvedAnswer | null {
+  const { doneEvent, spans } = turn;
 
   if (doneEvent?.strategy === "direct-answer" && doneEvent.answer.trim()) {
     return {
@@ -55,7 +63,7 @@ function resolveFinalAnswer(runState: RunState): ResolvedAnswer | null {
       if (synthSummary) {
         return {
           markdown: synthSummary,
-          label: synthSpan.model || "Sintesis",
+          label: synthSpan.model || "Synthesis",
         };
       }
     }
@@ -90,7 +98,7 @@ function resolveFinalAnswer(runState: RunState): ResolvedAnswer | null {
       if (sections.length > 0) {
         return {
           markdown: sections.join("\n\n---\n\n"),
-          label: `${entries.length} subtareas`,
+          label: `${entries.length} subtasks`,
         };
       }
     }
@@ -101,7 +109,7 @@ function resolveFinalAnswer(runState: RunState): ResolvedAnswer | null {
     if (summary) {
       return {
         markdown: summary,
-        label: synthSpan.model || "Sintesis",
+        label: synthSpan.model || "Synthesis",
       };
     }
   }
@@ -120,8 +128,8 @@ function resolveFinalAnswer(runState: RunState): ResolvedAnswer | null {
   return null;
 }
 
-function buildActivitySummary(runState: RunState): string {
-  const { status, spans, strategy } = runState;
+function buildActivitySummary(turn: TurnRenderData): string {
+  const { status, spans, strategy } = turn;
   const taskSpans = spans.filter(
     (s) => s.kind === "subtask" || s.kind === "synthesis",
   );
@@ -134,7 +142,7 @@ function buildActivitySummary(runState: RunState): string {
       (s) => s.kind === "synthesis" && s.status === "running",
     );
     if (runningSynth) {
-      return `Sintetizando reporte (${completedTasks}/${taskSpans.length})...`;
+      return `Synthesizing report (${completedTasks}/${taskSpans.length})...`;
     }
 
     const runningWorkers = taskSpans.filter(
@@ -143,51 +151,52 @@ function buildActivitySummary(runState: RunState): string {
     if (runningWorkers.length === 1) {
       const active = runningWorkers[0]!;
       return taskSpans.length > 1
-        ? `${completedTasks}/${taskSpans.length} subtareas · ${active.title}`
+        ? `${completedTasks}/${taskSpans.length} subtasks · ${active.title}`
         : active.title;
     }
     if (runningWorkers.length > 1) {
-      return `${completedTasks}/${taskSpans.length} subtareas · ${runningWorkers.length} en paralelo`;
+      return `${completedTasks}/${taskSpans.length} subtasks · ${runningWorkers.length} in parallel`;
     }
 
     if (spans.some((s) => s.kind === "plan" && s.status === "running")) {
-      return "Planificando subtareas...";
+      return "Planning subtasks...";
     }
     if (
       spans.some((s) => s.kind === "direct-answer" && s.status === "running")
     ) {
-      return "Generando respuesta...";
+      return "Generating answer...";
     }
-    return "Enrutando solicitud...";
+    return "Routing request...";
   }
 
   if (taskSpans.length > 0) {
     return `${completedTasks}/${taskSpans.length} ${
-      taskSpans.length === 1 ? "subtarea" : "subtareas"
+      taskSpans.length === 1 ? "subtask" : "subtasks"
     }`;
   }
   if (strategy === "direct-answer") {
     return "Direct Answer";
   }
-  return `${spans.length} ${spans.length === 1 ? "etapa" : "etapas"}`;
+  return `${spans.length} ${spans.length === 1 ? "stage" : "stages"}`;
 }
 
-export function ChatThread({
-  runState,
+function TurnBlock({
+  turn,
   liveElapsedMs,
   onOpenTraces,
-}: ChatThreadProps) {
+}: {
+  turn: TurnRenderData;
+  liveElapsedMs: number;
+  onOpenTraces: () => void;
+}) {
   const [copied, setCopied] = useState(false);
 
-  const userGoal = runState.request?.userGoal?.trim();
-  if (!userGoal) return null;
-
-  const isWaiting = runState.status === "running";
-  const answer = resolveFinalAnswer(runState);
-  const showActivityPill = isWaiting || runState.spans.length > 0;
-  const activitySummary = buildActivitySummary(runState);
+  const isWaiting = turn.isActive && turn.status === "running";
+  const answer = resolveFinalAnswer(turn);
+  const showActivityPill = isWaiting || turn.spans.length > 0;
+  const activitySummary = buildActivitySummary(turn);
   const elapsedLabel = formatDuration(
-    isWaiting ? liveElapsedMs : runState.durationMs,
+    isWaiting ? liveElapsedMs : turn.durationMs,
   );
 
   const handleCopy = async () => {
@@ -208,35 +217,20 @@ export function ChatThread({
           data-waiting={isWaiting}
           className="bubble-user max-w-[78%] rounded-2xl rounded-tr-sm px-4 py-3 text-sm leading-relaxed text-ink whitespace-pre-wrap break-words"
         >
-          {userGoal}
+          {turn.userGoal}
         </div>
       </div>
 
       {showActivityPill && (
-        <div className="flex items-center">
-          <button
-            type="button"
-            onClick={onOpenTraces}
-            className="group inline-flex max-w-full items-center gap-2 rounded-full border border-line bg-surface/75 px-3 py-1.5 text-xs text-ink-secondary transition-colors hover:border-line-strong hover:bg-surface-elevated/70 hover:text-ink"
-          >
-            {isWaiting ? (
-              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent-bright" />
-            ) : (
-              <Layers className="h-3.5 w-3.5 shrink-0 text-ink-muted transition-colors group-hover:text-accent-soft" />
-            )}
-
-            <span className="truncate">{activitySummary}</span>
-
-            <span className="shrink-0 font-mono text-[11px] text-ink-faint">
-              · {elapsedLabel}
-            </span>
-
-            <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-ink-muted transition-colors group-hover:text-accent-bright">
-              <span>Ver trazas</span>
-              <ChevronRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
-            </span>
-          </button>
-        </div>
+        <ActivityTimeline
+          status={turn.status}
+          spans={turn.spans}
+          resetKey={turn.id}
+          summary={activitySummary}
+          elapsedLabel={elapsedLabel}
+          liveElapsedMs={isWaiting ? liveElapsedMs : (turn.durationMs ?? 0)}
+          onOpenTraces={onOpenTraces}
+        />
       )}
 
       {answer && (
@@ -248,9 +242,9 @@ export function ChatThread({
             <span className="font-medium text-ink-secondary">
               {answer.label}
             </span>
-            {runState.durationMs !== null && (
+            {turn.durationMs !== null && (
               <span className="font-mono text-[11px] text-ink-faint">
-                · {formatDuration(runState.durationMs)}
+                · {formatDuration(turn.durationMs)}
               </span>
             )}
           </div>
@@ -268,17 +262,85 @@ export function ChatThread({
               {copied ? (
                 <>
                   <Check className="h-3.5 w-3.5 text-emerald-400" />
-                  <span className="text-emerald-300">Copiado</span>
+                  <span className="text-emerald-300">Copied</span>
                 </>
               ) : (
                 <>
                   <Copy className="h-3.5 w-3.5" />
-                  <span>Copiar</span>
+                  <span>Copy</span>
                 </>
               )}
             </button>
           </div>
         </article>
+      )}
+
+      {!turn.isActive && turn.errorMessage && (
+        <div className="flex items-start gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+          <span className="font-mono">{turn.errorMessage}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ChatThread({
+  runState,
+  liveElapsedMs,
+  onOpenTraces,
+}: ChatThreadProps) {
+  const activeGoal = runState.request?.userGoal?.trim();
+  if (!activeGoal && runState.previousTurns.length === 0) return null;
+
+  const historicalTurns: TurnRenderData[] = runState.previousTurns.map(
+    (turn) => ({
+      id: turn.id,
+      userGoal: turn.userGoal,
+      status: turn.status,
+      strategy: turn.strategy,
+      durationMs: turn.durationMs,
+      doneEvent: turn.doneEvent,
+      errorMessage: turn.errorMessage,
+      spans: turn.spans,
+      isActive: false,
+    }),
+  );
+
+  const activeTurn: TurnRenderData | null = activeGoal
+    ? {
+        id:
+          runState.activeTurnId ??
+          `${runState.sessionId ?? "live"}-turn-${runState.activeTurnIndex}`,
+        userGoal: activeGoal,
+        status: runState.status,
+        strategy: runState.strategy,
+        durationMs: runState.durationMs,
+        doneEvent: runState.doneEvent,
+        errorMessage: runState.errorMessage,
+        spans: runState.spans,
+        isActive: true,
+      }
+    : null;
+
+  return (
+    <div className="space-y-8">
+      {historicalTurns.map((turn) => (
+        <TurnBlock
+          key={turn.id}
+          turn={turn}
+          liveElapsedMs={0}
+          onOpenTraces={() => onOpenTraces(turn.id)}
+        />
+      ))}
+
+      {activeTurn && (
+        <TurnBlock
+          key={activeTurn.id}
+          turn={activeTurn}
+          liveElapsedMs={liveElapsedMs}
+          onOpenTraces={() => onOpenTraces(null)}
+        />
       )}
     </div>
   );

@@ -26,7 +26,7 @@ export function ApprovalBanner({
           <div className="flex items-center gap-2">
             <GitPullRequest className="h-4 w-4 text-accent-bright" />
             <h2 className="text-sm font-semibold text-ink">
-              Cambios pendientes de aprobacion
+              Changes pending approval
             </h2>
             {diff && (
               <Badge mono size="sm" tone="accent">
@@ -35,15 +35,15 @@ export function ApprovalBanner({
             )}
           </div>
           <p className="text-sm text-ink-muted">
-            Los cambios estan aislados en un workspace de sesion. Revisa el diff
-            antes de integrarlos al repositorio.
+            Changes are isolated in a session workspace. Review the diff before
+            merging them into the repository.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <Button variant="danger" disabled={busy} onClick={onReject}>
             <X className="h-4 w-4" />
-            Descartar
+            Discard
           </Button>
           <Button variant="primary" disabled={busy} onClick={onApprove}>
             {busy ? (
@@ -51,7 +51,7 @@ export function ApprovalBanner({
             ) : (
               <Check className="h-4 w-4" />
             )}
-            Aprobar e integrar
+            Approve & merge
           </Button>
         </div>
       </div>
@@ -66,7 +66,7 @@ export function ApprovalBanner({
       {loading ? (
         <div className="flex items-center gap-2 text-sm text-ink-muted">
           <Loader2 className="h-4 w-4 animate-spin" />
-          Cargando diff de la sesion...
+          Loading session diff...
         </div>
       ) : diff ? (
         <div className="space-y-3">
@@ -82,7 +82,7 @@ export function ApprovalBanner({
           </div>
 
           <pre className="max-h-[360px] overflow-auto rounded-lg border border-line bg-canvas/90 p-4 font-mono text-sm leading-relaxed text-ink-secondary">
-            {diff.diff || "(Sin diff textual disponible)"}
+            {diff.diff || "(No text diff available)"}
           </pre>
         </div>
       ) : null}

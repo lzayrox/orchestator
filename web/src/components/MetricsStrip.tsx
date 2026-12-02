@@ -1,6 +1,6 @@
 import { Clock, Coins, Cpu, GitBranch } from "lucide-react";
-import type { RunState } from "../types/workbench";
-import { formatDuration, formatNumber } from "../utils/format";
+import type { RunState } from "@/types/run";
+import { formatDuration, formatNumber } from "@/utils/format";
 import { Badge, Panel } from "./ui";
 import type { BadgeTone } from "./ui";
 
@@ -36,7 +36,7 @@ export function MetricsStrip({ runState, liveElapsedMs }: MetricsStripProps) {
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <Panel variant="card" className={METRIC_CARD_CLASS}>
         <div className={METRIC_HEADER_CLASS}>
-          <span>Estado</span>
+          <span>Status</span>
           <Cpu className={METRIC_ICON_CLASS} />
         </div>
         <div className="my-2.5 flex items-center">
@@ -56,13 +56,13 @@ export function MetricsStrip({ runState, liveElapsedMs }: MetricsStripProps) {
             runState.sessionId ? "select-all font-mono" : ""
           }`}
         >
-          {runState.sessionId ?? "Sin sesion activa"}
+          {runState.sessionId ?? "No active session"}
         </p>
       </Panel>
 
       <Panel variant="card" className={METRIC_CARD_CLASS}>
         <div className={METRIC_HEADER_CLASS}>
-          <span>Estrategia</span>
+          <span>Strategy</span>
           <GitBranch className={METRIC_ICON_CLASS} />
         </div>
         <p className="my-2.5 text-xl font-medium tracking-tight text-ink">
@@ -77,14 +77,14 @@ export function MetricsStrip({ runState, liveElapsedMs }: MetricsStripProps) {
               </span>
             </>
           ) : (
-            "Esperando clasificacion"
+            "Waiting for classification"
           )}
         </p>
       </Panel>
 
       <Panel variant="card" className={METRIC_CARD_CLASS}>
         <div className={METRIC_HEADER_CLASS}>
-          <span>Tiempo</span>
+          <span>Duration</span>
           <Clock className={METRIC_ICON_CLASS} />
         </div>
         <p className="my-2.5 font-mono text-xl font-medium tracking-tight text-ink">
@@ -101,7 +101,7 @@ export function MetricsStrip({ runState, liveElapsedMs }: MetricsStripProps) {
                   ? ` · plan ${formatDuration(runState.planEvent.durationMs)}`
                   : ""
               }`
-            : `${runState.events.length} eventos SSE`}
+            : `${runState.events.length} SSE events`}
         </p>
       </Panel>
 
@@ -128,7 +128,7 @@ export function MetricsStrip({ runState, liveElapsedMs }: MetricsStripProps) {
                   ? ` · think ${formatNumber(usage.thinkingTokens)}`
                   : ""
               }`
-            : "Sin metricas aun"}
+            : "No metrics yet"}
         </p>
       </Panel>
     </div>

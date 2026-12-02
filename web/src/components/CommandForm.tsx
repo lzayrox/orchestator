@@ -7,25 +7,22 @@ import {
   Square,
   Trash2,
 } from "lucide-react";
-import type { OrchestrateRequest } from "../types/workbench";
-import { cn } from "../utils/cn";
+import type { OrchestrateRequest } from "@/types/orchestrate";
+import { cn } from "@/utils/cn";
+import { repoBasename } from "@/utils/projectPaths";
 
 interface CommandFormProps {
   repoPath: string;
   routerId: string;
   plannerId: string;
   isRunning: boolean;
+  disabled?: boolean;
+  placeholder?: string;
   hasRunData: boolean;
+  presetGoal?: { id: number; text: string } | null;
   onRun: (request: OrchestrateRequest) => void;
   onAbort: () => void;
   onClear: () => void;
-}
-
-function repoBasename(repoPath: string): string {
-  const cleaned = repoPath.trim().replace(/\/+$/, "");
-  if (!cleaned) return "Sin proyecto";
-  const parts = cleaned.split("/");
-  return parts[parts.length - 1] || cleaned;
 }
 
 export function CommandForm({
@@ -33,7 +30,10 @@ export function CommandForm({
   routerId,
   plannerId,
   isRunning,
+  disabled = false,
+  placeholder = "Describe the goal for the orchestrator...",
   hasRunData,
+  presetGoal,
   onRun,
   onAbort,
   onClear,
@@ -44,6 +44,12 @@ export function CommandForm({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
+    if (!presetGoal) return;
+    setUserGoal(presetGoal.text);
+    textareaRef.current?.focus();
+  }, [presetGoal]);
+
+  useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
@@ -51,7 +57,7 @@ export function CommandForm({
   }, [userGoal]);
 
   const submit = () => {
-    if (!userGoal.trim() || !repoPath.trim() || isRunning) return;
+    if (!userGoal.trim() || !repoPath.trim() || isRunning || disabled) return;
     onRun({
       userGoal: userGoal.trim(),
       repoPath: repoPath.trim(),
@@ -69,13 +75,29 @@ export function CommandForm({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const el = e.currentTarget;
+      const start = el.selectionStart ?? userGoal.length;
+      const end = el.selectionEnd ?? userGoal.length;
+      const next = `${userGoal.slice(0, start)}\n${userGoal.slice(end)}`;
+      setUserGoal(next);
+      requestAnimationFrame(() => {
+        el.selectionStart = start + 1;
+        el.selectionEnd = start + 1;
+      });
+      return;
+    }
+
+    if (!e.shiftKey) {
       e.preventDefault();
       submit();
     }
   };
 
-  const canSubmit = Boolean(userGoal.trim() && repoPath.trim());
+  const canSubmit = Boolean(userGoal.trim() && repoPath.trim() && !disabled);
 
   return (
     <form
@@ -84,7 +106,7 @@ export function CommandForm({
     >
       <div className="flex flex-wrap items-center gap-1.5 px-3.5 py-2">
         <span
-          title={repoPath || "Selecciona un proyecto en el sidebar"}
+          title={repoPath || "Select a project in the sidebar"}
           className="inline-flex max-w-[200px] items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-ink-secondary"
         >
           <Folder className="h-3.5 w-3.5 shrink-0 text-accent-soft" />
@@ -97,7 +119,7 @@ export function CommandForm({
           type="button"
           onClick={() => setIsolateWithoutGit((prev) => !prev)}
           aria-pressed={isolateWithoutGit}
-          title="Crea una copia temporal si el proyecto no tiene Git"
+          title="Create a temporary copy if the project does not use Git"
           className={cn(
             "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-all",
             isolateWithoutGit
@@ -106,14 +128,14 @@ export function CommandForm({
           )}
         >
           <FolderSync className="h-3.5 w-3.5 shrink-0" />
-          <span>Aislar sin Git</span>
+          <span>Isolate without Git</span>
         </button>
 
         <button
           type="button"
           onClick={() => setRequireApproval((prev) => !prev)}
           aria-pressed={requireApproval}
-          title="Pausa antes de aplicar cambios para revisar el diff"
+          title="Pause before applying changes to review the diff"
           className={cn(
             "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-all",
             requireApproval
@@ -122,7 +144,7 @@ export function CommandForm({
           )}
         >
           <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-          <span>Revisar diff</span>
+          <span>Review diff</span>
         </button>
       </div>
 
@@ -131,11 +153,13 @@ export function CommandForm({
           ref={textareaRef}
           id="userGoal"
           rows={2}
+          maxLength={20_000}
+          disabled={disabled}
           value={userGoal}
           onChange={(e) => setUserGoal(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Describe el objetivo para el orquestador..."
-          className="block w-full resize-none bg-transparent text-sm leading-relaxed text-ink placeholder:text-ink-muted focus:outline-none"
+          placeholder={placeholder}
+          className="block w-full resize-none bg-transparent text-sm leading-relaxed text-ink placeholder:text-ink-muted focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         />
 
         <div className="mt-2.5 flex items-center justify-between gap-2">
@@ -144,15 +168,15 @@ export function CommandForm({
               <button
                 type="button"
                 onClick={onClear}
-                title="Limpiar ejecucion actual"
+                title="Clear current run"
                 className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-ink-muted transition-colors hover:bg-surface-elevated hover:text-ink"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                <span>Limpiar</span>
+                <span>Clear</span>
               </button>
             )}
             <span className="font-mono text-[11px] text-ink-faint">
-              Ctrl+Enter
+              Enter to send · Ctrl+Enter new line
             </span>
           </div>
 
@@ -165,8 +189,8 @@ export function CommandForm({
                 event.stopPropagation();
                 onAbort();
               }}
-              title="Detener ejecucion"
-              aria-label="Detener ejecucion"
+              title="Stop run"
+              aria-label="Stop run"
               className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-rose-500/45 bg-rose-500/15 text-rose-300 transition-all hover:bg-rose-500/25 active:scale-95"
             >
               <Square className="h-3 w-3 fill-current" />
@@ -176,8 +200,8 @@ export function CommandForm({
               key="submit-btn"
               type="submit"
               disabled={!canSubmit}
-              title="Ejecutar (Ctrl+Enter)"
-              aria-label="Ejecutar"
+              title="Run (Enter)"
+              aria-label="Run"
               className="btn-accent-refined inline-flex h-8 w-8 items-center justify-center rounded-full active:scale-95 disabled:cursor-not-allowed"
             >
               <ArrowUp className="h-4 w-4" />

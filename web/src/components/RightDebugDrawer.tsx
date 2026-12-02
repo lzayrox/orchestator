@@ -1,7 +1,8 @@
 import type { CSSProperties } from "react";
 import { Layers, PanelRight, Radio } from "lucide-react";
-import type { LoggedEvent, TraceSpan } from "../types/workbench";
-import { cn } from "../utils/cn";
+import type { LoggedEvent } from "@/types/orchestrate";
+import type { TraceSpan } from "@/types/trace";
+import { cn } from "@/utils/cn";
 import { SpanInspector } from "./SpanInspector";
 import { SseEventStream } from "./SseEventStream";
 import { TraceWaterfall } from "./TraceWaterfall";
@@ -92,7 +93,7 @@ export function RightDebugDrawer({
                     activeTab === "events" && "text-accent-soft",
                   )}
                 />
-                Eventos SSE
+                SSE Events
                 <CountBadge
                   count={events.length}
                   active={activeTab === "events"}
@@ -125,9 +126,9 @@ export function RightDebugDrawer({
         <button
           type="button"
           onClick={onToggleOpen}
-          title={open ? "Ocultar panel de debug" : "Mostrar panel de debug"}
+          title={open ? "Hide debug panel" : "Show debug panel"}
           aria-label={
-            open ? "Ocultar panel de debug" : "Mostrar panel de debug"
+            open ? "Hide debug panel" : "Show debug panel"
           }
           className={cn(
             "flex h-8 w-8 items-center justify-center rounded-lg transition-colors",
@@ -162,8 +163,8 @@ export function RightDebugDrawer({
         <button
           type="button"
           onClick={() => handleRailTabClick("events")}
-          title="Eventos SSE"
-          aria-label="Eventos SSE"
+          title="SSE Events"
+          aria-label="SSE Events"
           className={cn(
             "relative flex h-8 w-8 items-center justify-center rounded-lg transition-colors",
             open && activeTab === "events"

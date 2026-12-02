@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { AlertCircle, Check, Copy, PanelRight, Terminal } from "lucide-react";
 import type { LogEntryType } from "@orchestrator/shared";
-import type { SpanStatus, TraceSpan } from "../types/workbench";
-import { formatDuration, formatNumber } from "../utils/format";
+import type { SpanStatus, TraceSpan } from "@/types/trace";
+import { formatDuration, formatNumber } from "@/utils/format";
 import { Badge, Button, CountBadge, Markdown, Panel } from "./ui";
 import type { BadgeTone } from "./ui";
 
@@ -54,11 +54,11 @@ export function SpanInspector({ span }: SpanInspectorProps) {
           <PanelRight className="h-5 w-5 stroke-[1.75]" />
         </div>
         <p className="text-sm font-medium text-ink-secondary">
-          Ninguna etapa seleccionada
+          No stage selected
         </p>
         <p className="mt-1 max-w-sm text-xs leading-relaxed text-ink-muted">
-          Selecciona cualquier etapa o subtarea del waterfall para inspeccionar
-          su entrada, salida, logs, tokens y JSON crudo.
+          Select any stage or subtask in the waterfall to inspect its input,
+          output, logs, tokens, and raw JSON.
         </p>
       </Panel>
     );
@@ -134,10 +134,10 @@ export function SpanInspector({ span }: SpanInspectorProps) {
             </span>
           )}
           <span className="rounded-md border border-line bg-canvas px-2 py-0.5 text-ink-muted">
-            inicio +{formatDuration(span.offsetMs)}
+            start +{formatDuration(span.offsetMs)}
           </span>
           <span className="rounded-md border border-line bg-canvas px-2 py-0.5 text-ink-secondary">
-            duracion {formatDuration(span.durationMs)}
+            duration {formatDuration(span.durationMs)}
           </span>
         </div>
 
@@ -201,10 +201,10 @@ export function SpanInspector({ span }: SpanInspectorProps) {
         <div className="inline-flex items-center gap-1 rounded-lg border border-line bg-canvas/70 p-0.5">
           {(
             [
-              { id: "output", label: "Salida", count: undefined },
-              { id: "input", label: "Entrada", count: undefined },
+              { id: "output", label: "Output", count: undefined },
+              { id: "input", label: "Input", count: undefined },
               { id: "logs", label: "Logs", count: logLines },
-              { id: "raw", label: "JSON crudo", count: undefined },
+              { id: "raw", label: "Raw JSON", count: undefined },
             ] as const
           ).map((item) => (
             <Button
@@ -230,12 +230,12 @@ export function SpanInspector({ span }: SpanInspectorProps) {
           {copied ? (
             <>
               <Check className="h-3.5 w-3.5 text-accent-bright" />
-              Copiado
+              Copied
             </>
           ) : (
             <>
               <Copy className="h-3.5 w-3.5" />
-              Copiar
+              Copy
             </>
           )}
         </Button>
@@ -252,7 +252,7 @@ export function SpanInspector({ span }: SpanInspectorProps) {
               </pre>
             ) : (
               <p className="text-xs text-ink-muted">
-                Esperando salida de esta etapa...
+                Waiting for output from this stage...
               </p>
             )}
           </div>
@@ -329,7 +329,7 @@ export function SpanInspector({ span }: SpanInspectorProps) {
           ) : (
             <div className="flex items-center gap-2 text-xs text-ink-muted">
               <Terminal className="h-3.5 w-3.5" />
-              Sin chunks de progreso (task:progress) para esta etapa.
+              No progress chunks (task:progress) for this stage.
             </div>
           ))}
 
