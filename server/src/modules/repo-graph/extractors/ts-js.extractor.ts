@@ -4,6 +4,7 @@ import type {
   LanguageExtractor,
   LanguageExtractorContext,
 } from "../repo-graph.types";
+import { normalizeRelativePosix, uniqueOrdered } from "./common";
 
 const TS_JS_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"] as const;
 
@@ -38,7 +39,7 @@ function resolveCandidate(
   basePath: string,
   allFiles: ReadonlySet<string>,
 ): string | null {
-  const normalized = posix.normalize(basePath).replace(/^\.\//, "");
+  const normalized = normalizeRelativePosix(basePath);
   if (allFiles.has(normalized)) return normalized;
 
   const withoutJsExt = normalized.replace(/\.(m|c)?jsx?$/, "");
@@ -73,10 +74,6 @@ function resolveImportSpecifier(
   }
 
   return null;
-}
-
-function uniqueOrdered(items: string[]): string[] {
-  return [...new Set(items)];
 }
 
 export const tsJsExtractor: LanguageExtractor = {

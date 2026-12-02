@@ -4,6 +4,7 @@ import type {
   LanguageExtractor,
   LanguageExtractorContext,
 } from "../repo-graph.types";
+import { uniqueOrdered } from "./common";
 
 const IMPORT_BLOCK_RE = /\bimport\s*\(([\s\S]*?)\)/g;
 const IMPORT_SINGLE_RE = /^\s*import\s+(?:[\w._]+\s+)?"([^"]+)"/gm;
@@ -26,10 +27,6 @@ function collectImportPaths(source: string): string[] {
   }
 
   return paths;
-}
-
-function uniqueOrdered(items: string[]): string[] {
-  return [...new Set(items)];
 }
 
 export const goExtractor: LanguageExtractor = {

@@ -4,6 +4,7 @@ import type {
   LanguageExtractor,
   LanguageExtractorContext,
 } from "../repo-graph.types";
+import { normalizeRelativePosix, uniqueOrdered } from "./common";
 
 const FROM_IMPORT_RE = /^\s*from\s+(\.*)([\w.]*)\s+import\s+([^\n#]+)/gm;
 const DIRECT_IMPORT_RE = /^\s*import\s+([^\n#]+)/gm;
@@ -25,17 +26,13 @@ function resolvePythonModule(
   basePath: string,
   allFiles: ReadonlySet<string>,
 ): string | null {
-  const normalized = posix.normalize(basePath).replace(/^\.\//, "");
+  const normalized = normalizeRelativePosix(basePath);
   if (!normalized || normalized === ".") return null;
   if (allFiles.has(`${normalized}.py`)) return `${normalized}.py`;
   if (allFiles.has(`${normalized}/__init__.py`)) {
     return `${normalized}/__init__.py`;
   }
   return null;
-}
-
-function uniqueOrdered(items: string[]): string[] {
-  return [...new Set(items)];
 }
 
 export const pythonExtractor: LanguageExtractor = {

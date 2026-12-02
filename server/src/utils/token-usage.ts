@@ -1,51 +1,6 @@
 import type { TokenUsage } from "@orchestrator/shared";
 
-export function sumTokenUsage(
-  items: Array<TokenUsage | undefined>,
-): TokenUsage | undefined {
-  let hasAny = false;
-  let totalTokens = 0;
-  let inputTokens = 0;
-  let hasInput = false;
-  let outputTokens = 0;
-  let hasOutput = false;
-  let cachedInputTokens = 0;
-  let hasCached = false;
-  let thinkingTokens = 0;
-  let hasThinking = false;
-
-  for (const item of items) {
-    if (!item) continue;
-    hasAny = true;
-    totalTokens += item.totalTokens;
-    if (item.inputTokens !== undefined) {
-      hasInput = true;
-      inputTokens += item.inputTokens;
-    }
-    if (item.outputTokens !== undefined) {
-      hasOutput = true;
-      outputTokens += item.outputTokens;
-    }
-    if (item.cachedInputTokens !== undefined) {
-      hasCached = true;
-      cachedInputTokens += item.cachedInputTokens;
-    }
-    if (item.thinkingTokens !== undefined) {
-      hasThinking = true;
-      thinkingTokens += item.thinkingTokens;
-    }
-  }
-
-  if (!hasAny) return undefined;
-
-  return {
-    ...(hasInput ? { inputTokens } : {}),
-    ...(hasOutput ? { outputTokens } : {}),
-    ...(hasCached ? { cachedInputTokens } : {}),
-    ...(hasThinking ? { thinkingTokens } : {}),
-    totalTokens,
-  };
-}
+export { sumTokenUsage } from "@orchestrator/shared";
 
 export function parseCodexUsage(text: string): TokenUsage | undefined {
   const matches = [...text.matchAll(/tokens used\s+([\d,]+)/gi)];

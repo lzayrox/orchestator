@@ -4,6 +4,7 @@ import type {
   LanguageExtractor,
   LanguageExtractorContext,
 } from "../repo-graph.types";
+import { normalizeRelativePosix, uniqueOrdered } from "./common";
 
 const MOD_DECL_RE = /^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_]\w*)\s*;/gm;
 const USE_LOCAL_RE = /^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+(crate|super|self)::([\w:]+)/gm;
@@ -30,15 +31,11 @@ function resolveRustModulePath(
     const joined = [baseDir, ...segments.slice(0, len)]
       .filter(Boolean)
       .join("/");
-    const normalized = posix.normalize(joined).replace(/^\.\//, "");
+    const normalized = normalizeRelativePosix(joined);
     if (allFiles.has(`${normalized}.rs`)) return `${normalized}.rs`;
     if (allFiles.has(`${normalized}/mod.rs`)) return `${normalized}/mod.rs`;
   }
   return null;
-}
-
-function uniqueOrdered(items: string[]): string[] {
-  return [...new Set(items)];
 }
 
 export const rustExtractor: LanguageExtractor = {
