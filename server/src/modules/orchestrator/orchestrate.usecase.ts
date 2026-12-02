@@ -3,6 +3,7 @@ import type {
   SessionStrategy,
   SessionTurn,
 } from "@orchestrator/shared";
+import { ensureNotAborted } from "../../utils/abort";
 import { measureAsync, startTimer } from "../../utils/timer";
 import type { SessionRepository } from "../sessions/session.port";
 import { buildConversationContext } from "./conversation-context";
@@ -46,9 +47,7 @@ export class OrchestrateTaskUseCase {
     let sessionCreatedOrTurnStarted = false;
 
     try {
-      if (signal?.aborted) {
-        throw new Error("Execution aborted by client.");
-      }
+      ensureNotAborted(signal);
 
       if (requestedSessionId) {
         const existing = this.sessions.getSession(requestedSessionId);
@@ -121,9 +120,7 @@ export class OrchestrateTaskUseCase {
           ),
         );
 
-      if (signal?.aborted) {
-        throw new Error("Execution aborted by client.");
-      }
+      ensureNotAborted(signal);
 
       this.sessions.setRoute(sessionId, decision.strategy, turnId);
       await emit("route", { ...decision, durationMs: routeDurationMs });
@@ -135,9 +132,7 @@ export class OrchestrateTaskUseCase {
         );
       }
 
-      if (signal?.aborted) {
-        throw new Error("Execution aborted by client.");
-      }
+      ensureNotAborted(signal);
 
       await handler.execute({
         sessionId,

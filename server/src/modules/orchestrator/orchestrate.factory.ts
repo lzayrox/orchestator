@@ -43,6 +43,8 @@ export function createOrchestrateTaskUseCase(
     runner,
     sessions,
     staging: sessionStagingAdapter,
+    router,
+    planner,
   });
 
   return new OrchestrateTaskUseCase({

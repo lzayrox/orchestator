@@ -10,6 +10,7 @@ export interface TaskWorkspace {
   path: string;
   strategyId: string;
   branchName?: string;
+  hasChanges?: () => Promise<boolean>;
   mergeBack?: () => Promise<void>;
   cleanup: () => Promise<void>;
 }
@@ -193,6 +194,9 @@ export class GitWorktreeStrategy implements WorkspaceStrategy {
     const branchName = `orch/${slug}`;
     const worktreePath = join(tmpdir(), `orch-wt-${slug}`);
 
+    const baseCheck = await runGit(["rev-parse", "HEAD"], repoPath);
+    const baseCommit = baseCheck.exitCode === 0 ? baseCheck.stdout.trim() : "";
+
     const created = await runGit(
       ["worktree", "add", "-b", branchName, worktreePath, "HEAD"],
       repoPath,
@@ -208,6 +212,22 @@ export class GitWorktreeStrategy implements WorkspaceStrategy {
       path: worktreePath,
       strategyId: this.id,
       branchName,
+      hasChanges: async () => {
+        const status = await runGit(["status", "--porcelain"], worktreePath);
+        if (status.exitCode === 0 && status.stdout.trim().length > 0) {
+          return true;
+        }
+        if (baseCommit) {
+          const commits = await runGit(
+            ["diff", "--name-only", `${baseCommit}..HEAD`],
+            worktreePath,
+          );
+          if (commits.exitCode === 0 && commits.stdout.trim().length > 0) {
+            return true;
+          }
+        }
+        return false;
+      },
       mergeBack: async () => {
         const added = await runGit(["add", "-A"], worktreePath);
         if (added.exitCode !== 0) {
@@ -294,6 +314,10 @@ export class TempCopyStrategy implements WorkspaceStrategy {
     return {
       path: tempPath,
       strategyId: this.id,
+      hasChanges: async () => {
+        const delta = await computeTempCopyDelta(tempPath, baseline);
+        return delta.createdOrModified.length > 0 || delta.deleted.length > 0;
+      },
       mergeBack: async () => {
         await mergeTempCopyDelta(repoPath, tempPath, baseline);
       },

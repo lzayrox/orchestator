@@ -16,6 +16,7 @@ import {
   buildRepoGraph,
 } from "../repo-graph/repo-graph.builder";
 import { formatNeighborhood } from "../repo-graph/repo-graph.formatter";
+import { selectNativeCodeWorker } from "./verify-repair";
 import { workspaceManager } from "./workspace";
 import { startTimer } from "../../utils/timer";
 
@@ -174,7 +175,8 @@ export class DagRunner {
             [graphContext, depContext].filter(Boolean).join("\n\n") ||
             undefined;
 
-          const output = await worker.executeTask(
+          let activeWorker = worker;
+          let output = await activeWorker.executeTask(
             {
               taskId: task.id,
               instruction: task.instruction,
@@ -194,6 +196,65 @@ export class DagRunner {
             (entry) => options?.callbacks?.onTaskProgress?.(task.id, entry),
             signal,
           );
+
+          if (
+            output.success &&
+            !signal?.aborted &&
+            !isReadOnly &&
+            task.kind === "implement" &&
+            output.summary.includes("```") &&
+            workspace.hasChanges &&
+            !(await workspace.hasChanges())
+          ) {
+            options?.callbacks?.onTaskProgress?.(task.id, {
+              type: "warn",
+              text: "No file edits detected on disk. Retrying with strict write enforcement...",
+            });
+
+            if (!activeWorker.capabilities.editsFilesNatively) {
+              const nativeFallback = await selectNativeCodeWorker(
+                activeWorker.id,
+              );
+              if (nativeFallback) {
+                activeWorker = nativeFallback;
+                options?.callbacks?.onTaskProgress?.(task.id, {
+                  type: "info",
+                  text: `Escalated empty write task to ${activeWorker.id}`,
+                });
+              }
+            }
+
+            const retryInstruction = `${task.instruction}\n\nCRITICAL CORRECTION: Your previous attempt wrote 0 files to disk and only returned code as text. You MUST actually create or edit the target files on disk using your file-editing tools. Do NOT ask follow-up questions.`;
+
+            output = await activeWorker.executeTask(
+              {
+                taskId: task.id,
+                instruction: retryInstruction,
+                targetFiles: task.targetFiles,
+                mode: task.mode,
+                taskKind: task.kind,
+                worktreePath: workspace.path,
+                systemContext,
+                timeoutMs: TIMEOUT_BY_COMPLEXITY[task.complexity],
+              },
+              (entry) => options?.callbacks?.onTaskProgress?.(task.id, entry),
+              signal,
+            );
+
+            if (
+              output.success &&
+              !signal?.aborted &&
+              !(await workspace.hasChanges())
+            ) {
+              output = {
+                ...output,
+                success: false,
+                summary:
+                  "Write subtask completed without creating or modifying any files on disk.",
+                error: "NO_FILES_WRITTEN",
+              };
+            }
+          }
 
           if (signal?.aborted) {
             const abortedOutput: WorkerTaskOutput = output.success

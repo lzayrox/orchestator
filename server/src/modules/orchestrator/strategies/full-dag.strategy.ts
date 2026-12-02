@@ -1,4 +1,5 @@
 import type { PlanEvent } from "@orchestrator/shared";
+import { ensureNotAborted } from "../../../utils/abort";
 import { measureAsync } from "../../../utils/timer";
 import type {
   OrchestrationStrategy,
@@ -40,9 +41,7 @@ export class FullDagStrategy implements OrchestrationStrategy {
       }),
     );
 
-    if (ctx.signal?.aborted) {
-      throw new Error("Execution aborted by client.");
-    }
+    ensureNotAborted(ctx.signal);
 
     const plan: PlanEvent = {
       ...generated,
