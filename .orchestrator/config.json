@@ -1,0 +1,9 @@
+{
+  "ecosystems": ["ts-js"],
+  "ignore": ["data"],
+  "verify": [
+    { "label": "typecheck", "cmd": ["bun", "run", "typecheck"] },
+    { "label": "build", "cmd": ["bun", "run", "build"] },
+    { "label": "test", "cmd": ["bun", "run", "test"] }
+  ]
+}

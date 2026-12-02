@@ -6,6 +6,7 @@ import {
   type Subtask,
 } from "@orchestrator/shared";
 import { registry, type ProviderEntrySummary } from "../providers/registry";
+import { projectInspector } from "../project-ecosystem/project-inspector";
 import { loadPrompt } from "../../prompts/loader";
 import { MODEL_DEFAULTS } from "../../config/models";
 import type {
@@ -288,75 +289,12 @@ export function selectPlannerId(
   return best?.id ?? defaultId;
 }
 
-const IGNORED_TREE_SEGMENTS = new Set([
-  "node_modules",
-  ".git",
-  "dist",
-  ".next",
-  "target",
-  "__pycache__",
-  ".venv",
-  "venv",
-]);
-
-const IGNORED_TREE_FILES = new Set([
-  "bun.lock",
-  "bun.lockb",
-  "package-lock.json",
-  "pnpm-lock.yaml",
-  "yarn.lock",
-]);
-
-function shouldIncludeRepoFile(rawPath: string): boolean {
-  const normalized = normalizeRepoRelPath(rawPath);
-  if (!normalized) return false;
-  const segments = normalized.split("/");
-  if (segments.some((seg) => IGNORED_TREE_SEGMENTS.has(seg))) return false;
-  const fileName = segments[segments.length - 1] ?? "";
-  if (IGNORED_TREE_FILES.has(fileName)) return false;
-  if (
-    fileName.endsWith(".db") ||
-    fileName.endsWith(".sqlite") ||
-    fileName.endsWith(".sqlite3")
-  ) {
-    return false;
-  }
-  return true;
-}
-
 export class TaskPlanner {
   private async scanRepoTree(repoPath: string): Promise<string[]> {
-    const proc = Bun.spawn(
-      ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
-      {
-        cwd: repoPath,
-        stdout: "pipe",
-        stderr: "pipe",
-      },
-    );
-
-    const out = await new Response(proc.stdout).text();
-    const exitCode = await proc.exited;
-
-    if (exitCode === 0 && out.trim()) {
-      return out
-        .trim()
-        .split("\n")
-        .map(normalizeRepoRelPath)
-        .filter(shouldIncludeRepoFile)
-        .slice(0, 300);
-    }
-
-    const glob = new Bun.Glob("**/*");
-    const files: string[] = [];
-    for await (const file of glob.scan({ cwd: repoPath })) {
-      const normalized = normalizeRepoRelPath(file);
-      if (shouldIncludeRepoFile(normalized)) {
-        files.push(normalized);
-      }
-      if (files.length >= 300) break;
-    }
-    return files;
+    return projectInspector.listProjectFiles(repoPath, {
+      maxFiles: 300,
+      excludeLockfiles: true,
+    });
   }
 
   async createPlan(req: PlanRequest): Promise<PlanResult> {
