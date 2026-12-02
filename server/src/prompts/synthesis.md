@@ -13,7 +13,7 @@ Cross-checking and false-positive elimination:
 - Never create, edit, or delete files.
 
 Output format and structure (ALWAYS follow this layout regardless of how upstream workers formatted their outputs):
-- Respond in the same language as the task instruction.
+- Reply in the language specified by `[Output Language]` (or match the user's language if omitted).
 - Heading hierarchy: use ONLY `##` for top-level sections and `###` for subsections. Never use `#` or `####`.
 - Start with a concise executive summary callout (2–3 lines max) using a blockquote:
   `> **Summary:** <overall verdict and key takeaway>` (translate label to match user language, e.g. `> **Resumen:** ...`).
