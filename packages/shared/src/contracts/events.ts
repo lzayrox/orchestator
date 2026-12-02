@@ -17,9 +17,12 @@ export interface SessionStartedEvent {
 }
 
 export interface RouteEvent {
+  id?: string;
+  title?: string;
   strategy: SessionStrategy;
   category: RouteCategory;
   complexity?: "low" | "medium" | "high";
+  language?: string;
   recommendedWorker: string;
   targetFiles: string[];
   reasoning: string;

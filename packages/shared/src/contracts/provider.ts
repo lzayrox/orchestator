@@ -31,6 +31,7 @@ export const ProviderCapabilitiesSchema = z.object({
   maxConcurrency: z.number().int().min(1).default(3),
   roles: z.array(ProviderRoleSchema).default([]),
   strengthTier: StrengthTierSchema.default("balanced"),
+  priority: z.number().int().optional(),
 });
 
 export type ProviderCapabilities = z.infer<typeof ProviderCapabilitiesSchema>;
@@ -42,6 +43,7 @@ export const WorkerTaskInputSchema = z.object({
   targetFiles: z.array(z.string()).default([]),
   mode: TaskModeSchema.default("write"),
   taskKind: SubtaskKindSchema.optional(),
+  allowCommands: z.boolean().optional(),
   maxToolSteps: z.number().int().min(1).optional(),
   systemContext: z.string().optional(),
   model: z.string().optional(),
