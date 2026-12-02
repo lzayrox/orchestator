@@ -51,6 +51,36 @@ function isDoneEvent(value: unknown): value is DoneEvent {
 function buildSpansForTurn(turn: SessionTurn, repoPath: string): TraceSpan[] {
   const doneEvent = isDoneEvent(turn.result) ? turn.result : null;
   const spans: TraceSpan[] = [];
+  const routeOffsetMs = turn.route?.durationMs ?? 0;
+
+  if (turn.route) {
+    spans.push({
+      id: "stage:route",
+      kind: "route",
+      title: turn.route.title ?? `Route · ${turn.route.strategy}`,
+      subtitle: turn.route.category,
+      group: turn.route.group,
+      model: turn.route.model,
+      status: "completed",
+      offsetMs: 0,
+      durationMs: turn.route.durationMs,
+      usage: turn.route.usage,
+      targetFiles: turn.route.targetFiles,
+      input: {
+        userGoal: turn.userGoal,
+        repoPath,
+      },
+      output: {
+        strategy: turn.route.strategy,
+        category: turn.route.category,
+        complexity: turn.route.complexity,
+        language: turn.route.language,
+        recommendedWorker: turn.route.recommendedWorker,
+        reasoning: turn.route.reasoning,
+      },
+      raw: turn.route,
+    });
+  }
 
   if (turn.strategy === "direct-answer") {
     const answerPayload =
@@ -60,7 +90,7 @@ function buildSpansForTurn(turn: SessionTurn, repoPath: string): TraceSpan[] {
         group: answerPayload?.group,
         model: answerPayload?.model,
         status: turn.status === "failed" ? "failed" : "completed",
-        offsetMs: 0,
+        offsetMs: routeOffsetMs,
         durationMs: turn.durationMs ?? answerPayload?.durationMs ?? 0,
         usage: answerPayload?.usage,
         userGoal: turn.userGoal,
@@ -80,7 +110,7 @@ function buildSpansForTurn(turn: SessionTurn, repoPath: string): TraceSpan[] {
     spans.push(
       buildPlanSpan({
         plan: turn.plan,
-        offsetMs: 0,
+        offsetMs: routeOffsetMs,
         durationMs: 0,
         userGoal: turn.userGoal,
         repoPath,
@@ -162,6 +192,7 @@ export function hydrateRunStateFromSession(detail: SessionDetail): RunState {
             turnIndex: 1,
             userGoal: session.userGoal,
             strategy: session.strategy,
+            route: session.route ?? null,
             status: session.status,
             plan: session.plan,
             result: session.result,
@@ -177,6 +208,7 @@ export function hydrateRunStateFromSession(detail: SessionDetail): RunState {
     hydrateTurnView(turn, session.repoPath),
   );
   const latest = hydratedTurns[hydratedTurns.length - 1]!;
+  const latestRawTurn = resolvedTurns[resolvedTurns.length - 1]!;
   const previousTurns = hydratedTurns.slice(0, -1);
 
   return {
@@ -194,7 +226,7 @@ export function hydrateRunStateFromSession(detail: SessionDetail): RunState {
     startedAt: session.createdAt,
     durationMs: latest.durationMs,
     totalUsage: latest.totalUsage,
-    routeEvent: null,
+    routeEvent: latestRawTurn.route ?? session.route ?? null,
     planEvent: null,
     doneEvent: latest.doneEvent,
     errorMessage: latest.errorMessage ?? session.errorMessage,

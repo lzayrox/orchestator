@@ -100,6 +100,27 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     },
   },
+  {
+    version: 3,
+    name: "add_session_title",
+    up: (db) => {
+      if (!hasColumn(db, "sessions", "title")) {
+        db.run("ALTER TABLE sessions ADD COLUMN title TEXT;");
+      }
+    },
+  },
+  {
+    version: 4,
+    name: "add_route_json",
+    up: (db) => {
+      if (!hasColumn(db, "sessions", "route_json")) {
+        db.run("ALTER TABLE sessions ADD COLUMN route_json TEXT;");
+      }
+      if (!hasColumn(db, "session_turns", "route_json")) {
+        db.run("ALTER TABLE session_turns ADD COLUMN route_json TEXT;");
+      }
+    },
+  },
 ];
 
 export function getSchemaVersion(db: Database): number {

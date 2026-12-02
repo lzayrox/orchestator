@@ -8,10 +8,12 @@ import { measureAsync, startTimer } from "../../../utils/timer";
 import { SessionDomainError } from "../../sessions/domain/session.errors";
 import type { SessionRepository } from "../../sessions/domain/session.repository";
 import { buildConversationContext } from "../domain/conversation-context";
+import { normalizeSessionTitle } from "../domain/session-title";
 import type {
   OrchestrateInput,
   OrchestrationStrategy,
   RouterPort,
+  SessionTitleGeneratorPort,
 } from "./orchestrator.ports";
 
 export type { OrchestrateInput };
@@ -20,17 +22,48 @@ export interface OrchestrateUseCaseDeps {
   router: RouterPort;
   sessions: SessionRepository;
   strategies: OrchestrationStrategy[];
+  titleGenerator?: SessionTitleGeneratorPort;
 }
 
 export class OrchestrateTaskUseCase {
   private readonly router: RouterPort;
   private readonly sessions: SessionRepository;
   private readonly strategies: Map<SessionStrategy, OrchestrationStrategy>;
+  private readonly titleGenerator?: SessionTitleGeneratorPort;
 
   constructor(deps: OrchestrateUseCaseDeps) {
     this.router = deps.router;
     this.sessions = deps.sessions;
     this.strategies = new Map(deps.strategies.map((s) => [s.strategy, s]));
+    this.titleGenerator = deps.titleGenerator;
+  }
+
+  private async generateAndEmitTitle(
+    sessionId: string,
+    userGoal: string,
+    emit: OrchestrateEventSink,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (!this.titleGenerator || signal?.aborted) {
+      return;
+    }
+    try {
+      const generated = await this.titleGenerator.generateTitle(
+        userGoal,
+        signal,
+      );
+      if (!generated || signal?.aborted) {
+        return;
+      }
+      const normalized = normalizeSessionTitle(generated);
+      if (!normalized) {
+        return;
+      }
+      this.sessions.setTitle?.(sessionId, normalized);
+      await emit("session:title", { sessionId, title: normalized });
+    } catch {
+      return;
+    }
   }
 
   async execute(
@@ -105,6 +138,16 @@ export class OrchestrateTaskUseCase {
         timestamp: Date.now(),
       });
 
+      const titlePromise =
+        !requestedSessionId && this.titleGenerator
+          ? this.generateAndEmitTitle(
+              sessionId,
+              effectiveInput.userGoal,
+              emit,
+              signal,
+            )
+          : undefined;
+
       const routerContext = buildConversationContext(previousTurns, "router");
       const directAnswerContext = buildConversationContext(
         previousTurns,
@@ -130,8 +173,9 @@ export class OrchestrateTaskUseCase {
 
       ensureNotAborted(signal);
 
-      this.sessions.setRoute(sessionId, decision.strategy, turnId);
-      await emit("route", { ...decision, durationMs: routeDurationMs });
+      const routeEvent = { ...decision, durationMs: routeDurationMs };
+      this.sessions.setRoute(sessionId, decision.strategy, turnId, routeEvent);
+      await emit("route", routeEvent);
 
       const handler = this.strategies.get(decision.strategy);
       if (!handler) {
@@ -157,6 +201,7 @@ export class OrchestrateTaskUseCase {
         signal,
       });
 
+      await titlePromise;
       return sessionId;
     } catch (err) {
       const message = signal?.aborted

@@ -1,5 +1,6 @@
 import type {
   ExecutionPlan,
+  RouteEvent,
   Session,
   SessionApprovalInfo,
   SessionDetail,
@@ -10,6 +11,7 @@ import type {
 
 export interface SessionRepository {
   createSession(id: string, userGoal: string, repoPath: string): void;
+  setTitle?(sessionId: string, title: string): void;
   createTurn?(
     sessionId: string,
     turnId: string,
@@ -20,6 +22,7 @@ export interface SessionRepository {
     sessionId: string,
     strategy: SessionStrategy,
     turnId?: string,
+    route?: RouteEvent | null,
   ): void;
   setPlan(sessionId: string, plan: ExecutionPlan, turnId?: string): void;
   setApproval(sessionId: string, approval: SessionApprovalInfo | null): void;

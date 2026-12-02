@@ -1,6 +1,7 @@
 import type {
   DoneEvent,
   ExecutionPlan,
+  RouteEvent,
   Session,
   SessionApprovalInfo,
   SessionDetail,
@@ -13,9 +14,11 @@ import type {
 
 export interface SessionRow {
   id: string;
+  title?: string | null;
   user_goal: string;
   repo_path: string;
   strategy: SessionStrategy | null;
+  route_json?: string | null;
   status: SessionStatus;
   plan_json: string | null;
   result_json: string | null;
@@ -32,6 +35,7 @@ export interface SessionTurnRow {
   turn_index: number;
   user_goal: string;
   strategy: SessionStrategy | null;
+  route_json?: string | null;
   status: SessionStatus;
   plan_json: string | null;
   result_json: string | null;
@@ -70,9 +74,11 @@ export const SessionMapper = {
   toDomain(row: SessionRow): Session {
     return {
       id: row.id,
+      title: row.title ?? null,
       userGoal: row.user_goal,
       repoPath: row.repo_path,
       strategy: row.strategy,
+      route: safeJsonParse<RouteEvent>(row.route_json ?? null),
       status: row.status,
       plan: safeJsonParse<ExecutionPlan>(row.plan_json),
       result: safeJsonParse<DoneEvent>(row.result_json),
@@ -109,6 +115,7 @@ export const SessionMapper = {
       turnIndex: row.turn_index,
       userGoal: row.user_goal,
       strategy: row.strategy,
+      route: safeJsonParse<RouteEvent>(row.route_json ?? null),
       status: row.status,
       plan: safeJsonParse<ExecutionPlan>(row.plan_json),
       result: safeJsonParse<DoneEvent>(row.result_json),
@@ -135,6 +142,7 @@ export const SessionMapper = {
         turnIndex: 1,
         userGoal: session.userGoal,
         strategy: session.strategy,
+        route: session.route ?? null,
         status: session.status,
         plan: session.plan,
         result: session.result,

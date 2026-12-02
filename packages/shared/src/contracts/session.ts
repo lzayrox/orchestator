@@ -1,4 +1,4 @@
-import type { DoneEvent } from "./events";
+import type { DoneEvent, RouteEvent } from "./events";
 import type { ExecutionPlan } from "./subtask";
 
 export type SessionStrategy = "direct-answer" | "single-worker" | "full-dag";
@@ -30,9 +30,11 @@ export interface SessionDiff {
 
 export interface Session {
   id: string;
+  title?: string | null;
   userGoal: string;
   repoPath: string;
   strategy: SessionStrategy | null;
+  route?: RouteEvent | null;
   status: SessionStatus;
   plan: ExecutionPlan | null;
   result: DoneEvent | null;
@@ -65,6 +67,7 @@ export interface SessionTurn {
   turnIndex: number;
   userGoal: string;
   strategy: SessionStrategy | null;
+  route?: RouteEvent | null;
   status: SessionStatus;
   plan: ExecutionPlan | null;
   result: DoneEvent | null;

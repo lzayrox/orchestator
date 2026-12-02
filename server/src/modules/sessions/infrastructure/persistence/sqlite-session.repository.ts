@@ -1,5 +1,6 @@
 import type {
   ExecutionPlan,
+  RouteEvent,
   Session,
   SessionApprovalInfo,
   SessionDetail,
@@ -19,6 +20,10 @@ import db from "../../../../db/init";
 
 const insertSessionStmt = db.query<void, [string, string, string]>(
   "INSERT INTO sessions (id, user_goal, repo_path) VALUES (?, ?, ?);",
+);
+
+const updateSessionTitleStmt = db.query<void, [string, string]>(
+  "UPDATE sessions SET title = ?, updated_at = unixepoch() WHERE id = ?;",
 );
 
 const insertTurnStmt = db.query<void, [string, string, number, string]>(
@@ -56,12 +61,18 @@ const markSessionRunningStmt = db.query<void, [string]>(
   "UPDATE sessions SET status = 'running', error_message = NULL, updated_at = unixepoch() WHERE id = ?;",
 );
 
-const updateSessionRouteStmt = db.query<void, [SessionStrategy, string]>(
-  "UPDATE sessions SET strategy = ?, updated_at = unixepoch() WHERE id = ?;",
+const updateSessionRouteStmt = db.query<
+  void,
+  [SessionStrategy, string | null, string]
+>(
+  "UPDATE sessions SET strategy = ?, route_json = ?, updated_at = unixepoch() WHERE id = ?;",
 );
 
-const updateTurnRouteStmt = db.query<void, [SessionStrategy, string]>(
-  "UPDATE session_turns SET strategy = ?, updated_at = unixepoch() WHERE id = ?;",
+const updateTurnRouteStmt = db.query<
+  void,
+  [SessionStrategy, string | null, string]
+>(
+  "UPDATE session_turns SET strategy = ?, route_json = ?, updated_at = unixepoch() WHERE id = ?;",
 );
 
 const updateSessionPlanStmt = db.query<void, [string, string]>(
@@ -170,6 +181,10 @@ export class SqliteSessionRepository implements SessionRepository {
     insertSessionStmt.run(id, userGoal, repoPath);
   }
 
+  setTitle(sessionId: string, title: string): void {
+    updateSessionTitleStmt.run(title, sessionId);
+  }
+
   createTurn(
     sessionId: string,
     turnId: string,
@@ -206,10 +221,12 @@ export class SqliteSessionRepository implements SessionRepository {
     sessionId: string,
     strategy: SessionStrategy,
     turnId?: string,
+    route?: RouteEvent | null,
   ): void {
-    updateSessionRouteStmt.run(strategy, sessionId);
+    const serialized = route ? JSON.stringify(route) : null;
+    updateSessionRouteStmt.run(strategy, serialized, sessionId);
     if (turnId) {
-      updateTurnRouteStmt.run(strategy, turnId);
+      updateTurnRouteStmt.run(strategy, serialized, turnId);
     }
   }
 
