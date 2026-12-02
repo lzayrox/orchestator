@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { AlertCircle } from "lucide-react";
 import { ApprovalBanner } from "@/components/ApprovalBanner";
@@ -49,6 +49,7 @@ export function App() {
   const { sessionId: routeSessionId } = useParams<{ sessionId?: string }>();
   const navigate = useNavigate();
   const lastLoadedRouteIdRef = useRef<string | null>(null);
+  const chatScrollRef = useRef<HTMLElement | null>(null);
   const chatBottomRef = useRef<HTMLDivElement | null>(null);
 
   const [debugTab, setDebugTab] = useState<DebugDrawerTab>("waterfall");
@@ -62,6 +63,7 @@ export function App() {
     id: number;
     text: string;
   } | null>(null);
+  const [animateDock, setAnimateDock] = useState(false);
 
   useEffect(() => {
     if (runState.status === "running") return;
@@ -100,6 +102,14 @@ export function App() {
       }
     }
   }, [runState.status, runState.sessionId, routeSessionId, navigate]);
+
+  useLayoutEffect(() => {
+    if (!runState.sessionId || runState.status === "running") return;
+    const container = chatScrollRef.current;
+    if (container) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }, [runState.sessionId]);
 
   useEffect(() => {
     if (runState.status === "running") {
@@ -164,6 +174,8 @@ export function App() {
       }
       presetGoal={presetGoal}
       onRun={(req) => {
+        setAnimateDock(isLandingView);
+        setPresetGoal(null);
         setInspectedTurnId(null);
         setSelectedSpanId(null);
         void run(
@@ -175,6 +187,7 @@ export function App() {
       onAbort={abort}
       onClear={() => {
         lastLoadedRouteIdRef.current = null;
+        setPresetGoal(null);
         setInspectedTurnId(null);
         setSelectedSpanId(null);
         clearRun();
@@ -201,15 +214,19 @@ export function App() {
         onSelectProject={updateRepoPath}
         onAddProject={(nextPath) => {
           addProject(nextPath);
+          if (runState.status === "running") return;
           lastLoadedRouteIdRef.current = null;
+          setInspectedTurnId(null);
           setSelectedSpanId(null);
           clearRun();
           void navigate("/");
         }}
         onRemoveProject={removeProject}
         onNewSessionForProject={(nextPath) => {
+          if (runState.status === "running") return;
           updateRepoPath(nextPath);
           lastLoadedRouteIdRef.current = null;
+          setInspectedTurnId(null);
           setSelectedSpanId(null);
           clearRun();
           void navigate("/");
@@ -229,6 +246,9 @@ export function App() {
           void navigate("/");
         }}
         onSelectSession={(sessionId) => {
+          if (routeSessionId === sessionId && runState.sessionId === sessionId) {
+            return;
+          }
           setSelectedSpanId(null);
           if (routeSessionId === sessionId) {
             lastLoadedRouteIdRef.current = sessionId;
@@ -258,14 +278,24 @@ export function App() {
           </NewSessionLanding>
         ) : (
           <>
-            <SessionHeader
-              runState={runState}
-              liveElapsedMs={liveElapsedMs}
-              repoPath={repoPath}
-            />
+            <div className={animateDock ? "ui-header-enter" : undefined}>
+              <SessionHeader
+                runState={runState}
+                liveElapsedMs={liveElapsedMs}
+                repoPath={repoPath}
+              />
+            </div>
 
-            <main className="flex flex-1 flex-col overflow-y-auto">
-              <div className="mx-auto mt-auto w-full max-w-4xl space-y-5 px-6 py-6">
+            <main
+              ref={chatScrollRef}
+              className="flex flex-1 flex-col overflow-y-auto"
+            >
+              <div
+                key={runState.sessionId ?? "live"}
+                className={`ui-session-fade mx-auto mt-auto w-full max-w-4xl space-y-5 px-6 py-6 transition-opacity duration-150 ${
+                  openingSessionId ? "opacity-55" : "opacity-100"
+                }`}
+              >
                 <ChatThread
                   runState={runState}
                   liveElapsedMs={liveElapsedMs}
@@ -277,27 +307,35 @@ export function App() {
                 />
 
                 {runState.errorMessage && (
-                  <div className="flex items-start gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+                  <div className="ui-message-enter flex items-start gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
                     <span className="font-mono">{runState.errorMessage}</span>
                   </div>
                 )}
 
-                {runState.status === "awaiting_approval" && (
-                  <ApprovalBanner
-                    diff={sessionDiff}
-                    loading={diffLoading}
-                    busy={approvalBusy}
-                    error={approvalError}
-                    onApprove={() => void approve()}
-                    onReject={() => void reject()}
-                  />
-                )}
+                <div
+                  className="ui-collapse-y data-[open=false]:!mt-0 data-[open=false]:pointer-events-none"
+                  data-open={runState.status === "awaiting_approval"}
+                >
+                  <div>
+                    <ApprovalBanner
+                      diff={sessionDiff}
+                      loading={diffLoading}
+                      busy={approvalBusy}
+                      error={approvalError}
+                      onApprove={() => void approve()}
+                      onReject={() => void reject()}
+                    />
+                  </div>
+                </div>
                 <div ref={chatBottomRef} />
               </div>
             </main>
 
-            <div className="shrink-0 px-6 pb-5 pt-2">
+            <div
+              className={`shrink-0 px-6 pb-5 pt-2 ${animateDock ? "ui-composer-dock" : ""}`}
+              onAnimationEnd={() => setAnimateDock(false)}
+            >
               <div className="mx-auto w-full max-w-4xl">
                 {commandFormElement}
               </div>

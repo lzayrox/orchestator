@@ -17,12 +17,14 @@ import { failRunningSpans } from "@/utils/spans";
 interface UseOrchestrateRunOptions {
   config: ConnectionConfig;
   onBeforeRun?: () => void;
+  onSessionStarted?: () => void;
   onRunFinished?: () => void;
 }
 
 export function useOrchestrateRun({
   config,
   onBeforeRun,
+  onSessionStarted,
   onRunFinished,
 }: UseOrchestrateRunOptions) {
   const [runState, setRunState] = useState<RunState>(INITIAL_RUN_STATE);
@@ -131,6 +133,9 @@ export function useOrchestrateRun({
         setRunState((prev) =>
           applyOrchestrateEvent(prev, event, data, entry, request),
         );
+        if (event === "session") {
+          onSessionStarted?.();
+        }
       };
 
       try {
@@ -180,7 +185,7 @@ export function useOrchestrateRun({
         }
       }
     },
-    [config, onBeforeRun, onRunFinished],
+    [config, onBeforeRun, onSessionStarted, onRunFinished],
   );
 
   return {

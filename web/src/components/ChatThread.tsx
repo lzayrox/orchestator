@@ -1,11 +1,10 @@
-import { useState } from "react";
-import { Activity, AlertCircle, Check, Copy } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import type { DoneEvent, SessionStrategy } from "@orchestrator/shared";
 import type { RunState, RunStatus } from "@/types/run";
 import type { TraceSpan } from "@/types/trace";
 import { formatDuration } from "@/utils/format";
 import { ActivityTimeline } from "./ActivityTimeline";
-import { Markdown } from "./ui";
+import { CopyButton, Markdown } from "./ui";
 
 interface ChatThreadProps {
   runState: RunState;
@@ -34,6 +33,44 @@ function readStringField(obj: unknown, key: string): string | null {
   if (!obj || typeof obj !== "object") return null;
   const value = (obj as Record<string, unknown>)[key];
   return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function nestMarkdownHeadings(markdown: string, minTargetLevel: number): string {
+  const lines = markdown.split("\n");
+  let inFence = false;
+  let minFound = Infinity;
+
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const match = /^(#{1,6})\s+/.exec(line);
+    if (match?.[1]) {
+      minFound = Math.min(minFound, match[1].length);
+    }
+  }
+
+  if (!Number.isFinite(minFound) || minFound >= minTargetLevel) {
+    return markdown;
+  }
+
+  const shift = minTargetLevel - minFound;
+  inFence = false;
+  return lines
+    .map((line) => {
+      if (/^\s*```/.test(line)) {
+        inFence = !inFence;
+        return line;
+      }
+      if (inFence) return line;
+      return line.replace(/^(#{1,6})(\s+)/, (_full, hashes: string, space: string) => {
+        const nextLevel = Math.min(6, hashes.length + shift);
+        return `${"#".repeat(nextLevel)}${space}`;
+      });
+    })
+    .join("\n");
 }
 
 function resolveFinalAnswer(turn: TurnRenderData): ResolvedAnswer | null {
@@ -91,7 +128,8 @@ function resolveFinalAnswer(turn: TurnRenderData): ResolvedAnswer | null {
           const text = output.summary?.trim() || output.error?.trim();
           if (!text) return null;
           const title = spanById.get(taskId)?.title ?? taskId;
-          return `### ${title}\n\n${text}`;
+          const nestedBody = nestMarkdownHeadings(text, 3);
+          return `## ${title}\n\n${nestedBody}`;
         })
         .filter((s): s is string => s !== null);
 
@@ -104,7 +142,11 @@ function resolveFinalAnswer(turn: TurnRenderData): ResolvedAnswer | null {
     }
   }
 
-  if (synthSpan) {
+  if (
+    synthSpan &&
+    synthSpan.status !== "failed" &&
+    synthSpan.status !== "skipped"
+  ) {
     const summary = readStringField(synthSpan.output, "summary");
     if (summary) {
       return {
@@ -189,8 +231,6 @@ function TurnBlock({
   liveElapsedMs: number;
   onOpenTraces: () => void;
 }) {
-  const [copied, setCopied] = useState(false);
-
   const isWaiting = turn.isActive && turn.status === "running";
   const answer = resolveFinalAnswer(turn);
   const showActivityPill = isWaiting || turn.spans.length > 0;
@@ -199,23 +239,12 @@ function TurnBlock({
     isWaiting ? liveElapsedMs : turn.durationMs,
   );
 
-  const handleCopy = async () => {
-    if (!answer) return;
-    try {
-      await navigator.clipboard.writeText(answer.markdown);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setCopied(false);
-    }
-  };
-
   return (
     <div className="space-y-5">
-      <div className="flex justify-end">
+      <div className="ui-message-enter flex justify-end">
         <div
           data-waiting={isWaiting}
-          className="bubble-user max-w-[78%] rounded-2xl rounded-tr-sm px-4 py-3 text-sm leading-relaxed text-ink whitespace-pre-wrap break-words"
+          className="bubble-user max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-relaxed text-ink whitespace-pre-wrap break-words"
         >
           {turn.userGoal}
         </div>
@@ -234,49 +263,19 @@ function TurnBlock({
       )}
 
       {answer && (
-        <article className="space-y-3">
-          <div className="flex items-center gap-2 text-xs text-ink-muted">
-            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-accent/15 text-accent-soft ring-1 ring-accent/25">
-              <Activity className="h-3.5 w-3.5" />
-            </span>
-            <span className="font-medium text-ink-secondary">
-              {answer.label}
-            </span>
-            {turn.durationMs !== null && (
-              <span className="font-mono text-[11px] text-ink-faint">
-                · {formatDuration(turn.durationMs)}
-              </span>
-            )}
-          </div>
-
-          <div className="pl-8">
+        <article className="ui-message-enter space-y-2">
+          <div>
             <Markdown content={answer.markdown} />
           </div>
 
-          <div className="flex items-center pl-8 pt-1">
-            <button
-              type="button"
-              onClick={() => void handleCopy()}
-              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-ink-muted transition-colors hover:bg-surface-elevated hover:text-ink"
-            >
-              {copied ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-emerald-400" />
-                  <span className="text-emerald-300">Copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>Copy</span>
-                </>
-              )}
-            </button>
+          <div className="flex items-center pt-1">
+            <CopyButton text={answer.markdown} />
           </div>
         </article>
       )}
 
       {!turn.isActive && turn.errorMessage && (
-        <div className="flex items-start gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+        <div className="ui-message-enter flex items-start gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
           <span className="font-mono">{turn.errorMessage}</span>
         </div>

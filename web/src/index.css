@@ -14,9 +14,8 @@
     18.5% 0.004 260
   ); /* Inputs, dropdowns y hover */
 
-  /* Bordes tipo "hairline" traslúcidos (la clave del look Linear/Langfuse) */
-  --color-line: oklch(100% 0 0 / 0.07);
-  --color-line-strong: oklch(100% 0 0 / 0.13);
+  --color-line: oklch(23% 0.004 260);
+  --color-line-strong: oklch(29% 0.006 260);
 
   /* Acento índigo/cobalto contenido, elegante y sin estridencia */
   --color-accent: oklch(62% 0.21 264);
@@ -24,13 +23,12 @@
   --color-accent-soft: oklch(72% 0.17 264);
   --color-accent-bright: oklch(80% 0.13 264);
 
-  /* Jerarquía tipográfica con contraste calibrado */
-  --color-ink: oklch(96% 0.002 260); /* Blanco suave (no quema la vista) */
-  --color-ink-secondary: oklch(82% 0.004 260);
-  --color-ink-subtle: oklch(68% 0.005 260); /* Labels */
-  --color-ink-muted: oklch(62% 0.005 260); /* Metadatos */
-  --color-ink-faint: oklch(48% 0.005 260);
-  --color-ink-placeholder: oklch(44% 0.005 260);
+  --color-ink: oklch(97% 0.002 260);
+  --color-ink-secondary: oklch(88% 0.004 260);
+  --color-ink-subtle: oklch(78% 0.005 260);
+  --color-ink-muted: oklch(72% 0.005 260);
+  --color-ink-faint: oklch(62% 0.005 260);
+  --color-ink-placeholder: oklch(58% 0.005 260);
   --color-ink-on-accent: oklch(98% 0.002 260);
   --color-ink-inverse: oklch(11.5% 0.002 260);
 
@@ -55,10 +53,9 @@
       "cv03" 1,
       "cv04" 1,
       "ss03" 1;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    letter-spacing: -0.014em;
-    line-height: 1.5;
+    text-rendering: optimizeLegibility;
+    letter-spacing: 0;
+    line-height: 1.55;
   }
 
   /* Títulos más compactos y nítidos */
@@ -76,6 +73,16 @@
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.02em;
+  }
+
+  input,
+  textarea {
+    caret-color: var(--color-accent-bright);
+  }
+
+  input:focus,
+  textarea:focus {
+    animation: neon-caret-cycle 4s ease-in-out infinite;
   }
 }
 
@@ -101,24 +108,31 @@
   }
 
   .btn-accent-refined {
-    background: linear-gradient(
-      135deg,
-      oklch(63% 0.22 265) 0%,
-      oklch(55% 0.24 284) 100%
+    background: color-mix(
+      in oklch,
+      var(--color-surface-elevated) 86%,
+      oklch(58% 0.18 265)
     );
-    border: 1px solid oklch(100% 0 0 / 0.18);
+    border: 1px solid oklch(68% 0.19 266 / 0.65);
+    color: oklch(93% 0.05 264);
     box-shadow:
-      inset 0 1px 0 0 oklch(100% 0 0 / 0.28),
-      0 0 18px -4px oklch(60% 0.23 274 / 0.65),
-      0 1px 2px 0 oklch(0% 0 0 / 0.5);
+      inset 0 1px 0 0 oklch(100% 0 0 / 0.12),
+      0 0 14px -6px oklch(64% 0.2 266 / 0.55),
+      0 1px 2px 0 oklch(0% 0 0 / 0.4);
   }
 
   .btn-accent-refined:hover:not(:disabled) {
-    filter: brightness(1.1);
+    background: color-mix(
+      in oklch,
+      var(--color-surface-elevated) 78%,
+      oklch(60% 0.19 265)
+    );
+    border-color: oklch(74% 0.19 264 / 0.85);
+    color: var(--color-ink);
     box-shadow:
-      inset 0 1px 0 0 oklch(100% 0 0 / 0.34),
-      0 0 22px -3px oklch(64% 0.24 274 / 0.8),
-      0 2px 4px 0 oklch(0% 0 0 / 0.5);
+      inset 0 1px 0 0 oklch(100% 0 0 / 0.18),
+      0 0 18px -5px oklch(66% 0.21 264 / 0.7),
+      0 2px 4px 0 oklch(0% 0 0 / 0.45);
   }
 
   .btn-accent-refined:disabled {
@@ -126,7 +140,6 @@
     border-color: var(--color-line);
     color: var(--color-ink-faint);
     box-shadow: none;
-    filter: none;
   }
 
   .chip-neon-indigo {
@@ -155,59 +168,67 @@
       0 0 14px -3px oklch(75% 0.18 65 / 0.6);
   }
 
+  .btn-neon-emerald {
+    border: 1px solid transparent;
+    background-image:
+      linear-gradient(
+        color-mix(in oklch, var(--color-surface-elevated) 92%, oklch(58% 0.14 162)),
+        color-mix(in oklch, var(--color-surface-elevated) 92%, oklch(58% 0.14 162))
+      ),
+      conic-gradient(
+        from var(--neon-angle) in oklch,
+        oklch(28% 0.04 165) 0deg,
+        oklch(42% 0.09 162) 45deg,
+        oklch(72% 0.17 160) 105deg,
+        oklch(76% 0.16 185) 145deg,
+        oklch(46% 0.1 162) 200deg,
+        oklch(28% 0.04 165) 260deg,
+        oklch(28% 0.04 165) 360deg
+      );
+    background-origin: border-box;
+    background-clip: padding-box, border-box;
+    color: oklch(85% 0.12 162);
+    box-shadow: 0 0 16px -6px oklch(68% 0.17 162 / 0.45);
+    animation: neon-border-spin 3.4s linear infinite;
+  }
+
+  .btn-neon-emerald:hover:not(:disabled) {
+    color: oklch(91% 0.11 162);
+    box-shadow: 0 0 22px -5px oklch(72% 0.18 162 / 0.6);
+  }
+
   .bubble-user {
     position: relative;
-    isolation: isolate;
     border: 1px solid var(--color-line);
-    background-color: color-mix(
-      in oklch,
-      var(--color-surface-elevated) 75%,
-      transparent
-    );
+    background-color: var(--color-surface-elevated);
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
     transition:
       box-shadow 450ms var(--ease-ui),
       border-color 450ms var(--ease-ui);
   }
 
-  .bubble-user::before {
-    content: "";
-    position: absolute;
-    inset: -1px;
-    border-radius: inherit;
-    padding: 1px;
-    background: conic-gradient(
-      from var(--neon-angle),
-      oklch(28% 0.04 270 / 0.35) 0deg,
-      oklch(66% 0.23 265) 55deg,
-      oklch(60% 0.25 290) 110deg,
-      oklch(74% 0.18 215) 155deg,
-      oklch(28% 0.04 270 / 0.35) 215deg,
-      oklch(28% 0.04 270 / 0.35) 360deg
-    );
-    -webkit-mask:
-      linear-gradient(#000 0 0) content-box,
-      linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
-    mask:
-      linear-gradient(#000 0 0) content-box,
-      linear-gradient(#000 0 0);
-    mask-composite: exclude;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 500ms var(--ease-ui);
-    animation: neon-border-spin 2.4s linear infinite;
-  }
-
   .bubble-user[data-waiting="true"] {
     border-color: transparent;
+    background-image:
+      linear-gradient(var(--color-surface-elevated), var(--color-surface-elevated)),
+      conic-gradient(
+        from var(--neon-angle) in oklch,
+        var(--color-line) 0deg,
+        oklch(34% 0.06 268) 35deg,
+        oklch(54% 0.16 268) 75deg,
+        oklch(68% 0.2 262) 115deg,
+        oklch(72% 0.17 228) 150deg,
+        oklch(56% 0.16 282) 185deg,
+        oklch(36% 0.07 274) 225deg,
+        var(--color-line) 270deg,
+        var(--color-line) 360deg
+      );
+    background-origin: border-box;
+    background-clip: padding-box, border-box;
     box-shadow:
-      0 0 24px -6px oklch(62% 0.23 274 / 0.6),
+      0 0 22px -8px oklch(62% 0.2 265 / 0.45),
       0 4px 16px rgba(0, 0, 0, 0.28);
-  }
-
-  .bubble-user[data-waiting="true"]::before {
-    opacity: 1;
+    animation: neon-border-spin 3.2s linear infinite;
   }
 
   .bar-streaming {
@@ -264,6 +285,151 @@
   .ui-popover-enter {
     animation: ui-popover-in var(--duration-fast) var(--ease-ui) both;
   }
+
+  .ui-session-fade {
+    animation: ui-session-in var(--duration-fast) var(--ease-ui) both;
+  }
+
+  .ui-composer-dock {
+    animation: ui-composer-dock-in 320ms var(--ease-ui) both;
+  }
+
+  .ui-header-enter {
+    animation: ui-header-in 240ms var(--ease-ui) both;
+  }
+
+  .ui-message-enter {
+    animation: ui-message-in var(--duration-normal) var(--ease-ui) both;
+  }
+
+  .markdown-body li > p {
+    margin-top: 0.25rem;
+    margin-bottom: 0.25rem;
+  }
+
+  .markdown-body :is(h1, h2, h3, h4, p):has(+ .code-block) {
+    margin-bottom: 0.25rem;
+  }
+
+  .markdown-body :is(h1, h2, h3, h4, p) + .code-block {
+    margin-top: 0.25rem;
+  }
+
+  .code-highlight .hljs-comment,
+  .code-highlight .hljs-quote {
+    color: #6e7681;
+    font-style: italic;
+  }
+
+  .code-highlight .hljs-keyword,
+  .code-highlight .hljs-selector-tag,
+  .code-highlight .hljs-meta .hljs-keyword {
+    color: #c084fc;
+  }
+
+  .code-highlight .hljs-string,
+  .code-highlight .hljs-regexp,
+  .code-highlight .hljs-template-variable {
+    color: #7ee787;
+  }
+
+  .code-highlight .hljs-number,
+  .code-highlight .hljs-literal,
+  .code-highlight .hljs-symbol,
+  .code-highlight .hljs-bullet {
+    color: #ff9e64;
+  }
+
+  .code-highlight .hljs-title,
+  .code-highlight .hljs-title\.function_,
+  .code-highlight .hljs-section {
+    color: #7aa2f7;
+  }
+
+  .code-highlight .hljs-type,
+  .code-highlight .hljs-title\.class_,
+  .code-highlight .hljs-built_in,
+  .code-highlight .hljs-class .hljs-title {
+    color: #56d4dd;
+  }
+
+  .code-highlight .hljs-attr,
+  .code-highlight .hljs-attribute,
+  .code-highlight .hljs-property,
+  .code-highlight .hljs-variable\.language_,
+  .code-highlight .hljs-tag,
+  .code-highlight .hljs-name {
+    color: #f7768e;
+  }
+
+  .code-highlight .hljs-params,
+  .code-highlight .hljs-variable {
+    color: #e2e8f0;
+  }
+
+  .code-highlight .hljs-operator,
+  .code-highlight .hljs-punctuation,
+  .code-highlight .hljs-subst {
+    color: #89ddff;
+  }
+
+  .code-highlight .hljs-meta {
+    color: #e0af68;
+  }
+
+  .code-highlight .hljs-addition {
+    color: #7ee787;
+    background-color: rgba(46, 160, 67, 0.16);
+  }
+
+  .code-highlight .hljs-deletion {
+    color: #f7768e;
+    background-color: rgba(248, 81, 73, 0.16);
+  }
+}
+
+@keyframes ui-message-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ui-session-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ui-composer-dock-in {
+  from {
+    opacity: 0.7;
+    transform: translateY(-20vh);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ui-header-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes ui-popover-in {
@@ -295,5 +461,18 @@
 @keyframes neon-border-spin {
   to {
     --neon-angle: 360deg;
+  }
+}
+
+@keyframes neon-caret-cycle {
+  0%,
+  100% {
+    caret-color: oklch(76% 0.17 215);
+  }
+  33% {
+    caret-color: oklch(68% 0.21 262);
+  }
+  66% {
+    caret-color: oklch(68% 0.21 292);
   }
 }

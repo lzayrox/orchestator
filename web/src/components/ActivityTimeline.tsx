@@ -6,7 +6,6 @@ import {
   ChevronRight,
   CircleDashed,
   Layers,
-  Loader2,
   SkipForward,
   Terminal,
   Wrench,
@@ -17,6 +16,7 @@ import type { RunStatus } from "@/types/run";
 import type { SpanStatus, TraceSpan } from "@/types/trace";
 import { cn } from "@/utils/cn";
 import { formatDuration } from "@/utils/format";
+import { GradientSpinner } from "./ui";
 
 interface ActivityTimelineProps {
   status: RunStatus;
@@ -40,9 +40,7 @@ const LOG_ACCENT: Record<LogEntryType, string> = {
 function SpanStatusDot({ status }: { status: SpanStatus }) {
   switch (status) {
     case "running":
-      return (
-        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent-bright" />
-      );
+      return <GradientSpinner className="h-3.5 w-3.5 text-ink-muted" />;
     case "completed":
       return (
         <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
@@ -101,7 +99,7 @@ export function ActivityTimeline({
   const pendingCount = spans.length - visibleSpans.length;
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-line bg-surface/70 transition-colors">
+    <div className="ui-message-enter overflow-hidden rounded-xl border border-line bg-surface/75 transition-colors">
       <div className="flex items-center justify-between gap-2 px-3.5 py-2">
         <button
           type="button"
@@ -109,7 +107,7 @@ export function ActivityTimeline({
           className="flex min-w-0 flex-1 items-center gap-2 text-left text-xs text-ink-secondary transition-colors hover:text-ink"
         >
           {isWaiting ? (
-            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent-bright" />
+            <GradientSpinner className="h-3.5 w-3.5 text-ink-muted" />
           ) : (
             <Layers className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
           )}
@@ -137,82 +135,87 @@ export function ActivityTimeline({
         </button>
       </div>
 
-      {expanded && visibleSpans.length > 0 && (
-        <div className="space-y-2.5 border-t border-line/80 bg-canvas/55 px-3.5 py-3">
-          {visibleSpans.map((span) => {
-            const isSpanRunning = span.status === "running";
-            const spanDuration = isSpanRunning
-              ? Math.max(0, liveElapsedMs - span.offsetMs)
-              : span.durationMs;
-            const recentEntries = getRecentEntries(
-              span,
-              isSpanRunning ? 4 : 1,
-            );
+      <div
+        className="ui-collapse-y"
+        data-open={expanded && visibleSpans.length > 0}
+      >
+        <div>
+          <div className="space-y-2.5 border-t border-line/80 bg-canvas/55 px-3.5 py-3">
+            {visibleSpans.map((span) => {
+              const isSpanRunning = span.status === "running";
+              const spanDuration = isSpanRunning
+                ? Math.max(0, liveElapsedMs - span.offsetMs)
+                : span.durationMs;
+              const recentEntries = getRecentEntries(
+                span,
+                isSpanRunning ? 4 : 1,
+              );
 
-            return (
-              <div key={span.id} className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <SpanStatusDot status={span.status} />
-                    <span
-                      className={cn(
-                        "truncate",
-                        isSpanRunning
-                          ? "font-medium text-ink"
-                          : "text-ink-secondary",
-                      )}
-                    >
-                      {span.title}
-                    </span>
-                    {span.model && (
-                      <span className="hidden shrink-0 rounded bg-surface-elevated/80 px-1.5 py-0.5 font-mono text-[10px] text-ink-muted sm:inline">
-                        {span.model}
-                      </span>
-                    )}
-                  </div>
-
-                  <span className="shrink-0 font-mono text-[11px] text-ink-faint">
-                    {formatDuration(spanDuration)}
-                  </span>
-                </div>
-
-                {recentEntries.length > 0 && (
-                  <div className="ml-1.5 space-y-1 border-l border-line pl-3.5">
-                    {recentEntries.map((entry, idx) => (
-                      <div
-                        key={`${span.id}-${idx}`}
-                        className="flex items-start gap-1.5 font-mono text-[11px] leading-relaxed"
+              return (
+                <div key={span.id} className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <SpanStatusDot status={span.status} />
+                      <span
+                        className={cn(
+                          "truncate",
+                          isSpanRunning
+                            ? "font-medium text-ink"
+                            : "text-ink-secondary",
+                        )}
                       >
-                        <LogEntryIcon type={entry.type} />
-                        <span
-                          className={cn(
-                            "min-w-0 flex-1 break-words",
-                            LOG_ACCENT[entry.type],
-                          )}
-                        >
-                          {formatEntryText(entry)}
+                        {span.title}
+                      </span>
+                      {span.model && (
+                        <span className="hidden shrink-0 rounded bg-surface-elevated/80 px-1.5 py-0.5 font-mono text-[10px] text-ink-muted sm:inline">
+                          {span.model}
                         </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+                      )}
+                    </div>
 
-          {pendingCount > 0 && (
-            <div className="flex items-center gap-2 pt-0.5 text-[11px] text-ink-faint">
-              <CircleDashed className="h-3 w-3 shrink-0" />
-              <span>
-                {pendingCount}{" "}
-                {pendingCount === 1
-                  ? "subtask queued"
-                  : "subtasks queued"}
-              </span>
-            </div>
-          )}
+                    <span className="shrink-0 font-mono text-[11px] text-ink-faint">
+                      {formatDuration(spanDuration)}
+                    </span>
+                  </div>
+
+                  {recentEntries.length > 0 && (
+                    <div className="ml-1.5 space-y-1 border-l border-line pl-3.5">
+                      {recentEntries.map((entry, idx) => (
+                        <div
+                          key={`${span.id}-${idx}`}
+                          className="flex items-start gap-1.5 font-mono text-[11px] leading-relaxed"
+                        >
+                          <LogEntryIcon type={entry.type} />
+                          <span
+                            className={cn(
+                              "min-w-0 flex-1 break-words",
+                              LOG_ACCENT[entry.type],
+                            )}
+                          >
+                            {formatEntryText(entry)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            {pendingCount > 0 && (
+              <div className="flex items-center gap-2 pt-0.5 text-[11px] text-ink-faint">
+                <CircleDashed className="h-3 w-3 shrink-0" />
+                <span>
+                  {pendingCount}{" "}
+                  {pendingCount === 1
+                    ? "subtask queued"
+                    : "subtasks queued"}
+                </span>
+              </div>
+            )}
+          </div>
         </div>
-      )}
+      </div>
     </div>
   );
 }

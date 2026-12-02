@@ -329,13 +329,31 @@ export function applyOrchestrateEvent<K extends OrchestrateEventName>(
     );
   } else if (event === "task:start") {
     const payload = data as OrchestrateEventMap["task:start"];
-    spans = updateSpan(spans, `task:${payload.taskId}`, (s) => ({
-      ...s,
-      status: "running",
-      group: payload.group,
-      model: payload.model,
-      offsetMs: entry.elapsedMs,
-    }));
+    const spanId = `task:${payload.taskId}`;
+    if (spans.some((s) => s.id === spanId)) {
+      spans = updateSpan(spans, spanId, (s) => ({
+        ...s,
+        status: "running",
+        group: payload.group,
+        model: payload.model,
+        offsetMs: entry.elapsedMs,
+      }));
+    } else {
+      spans = upsertSpan(
+        spans,
+        buildSubtaskSpan({
+          taskId: payload.taskId,
+          title: payload.title,
+          group: payload.group,
+          model: payload.model,
+          status: "running",
+          offsetMs: entry.elapsedMs,
+          durationMs: null,
+          logs: "",
+          raw: payload,
+        }),
+      );
+    }
   } else if (event === "task:progress") {
     spans = applyTaskProgressEvent(
       spans,

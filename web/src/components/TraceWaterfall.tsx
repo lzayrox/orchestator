@@ -2,13 +2,12 @@ import {
   CheckCircle2,
   CircleDashed,
   Layers,
-  Loader2,
   SkipForward,
   XCircle,
 } from "lucide-react";
 import type { SpanKind, SpanStatus, TraceSpan } from "@/types/trace";
 import { formatDuration, formatTokensCompact } from "@/utils/format";
-import { Badge, Panel } from "./ui";
+import { Badge, GradientSpinner, Panel } from "./ui";
 import type { BadgeTone } from "./ui";
 
 interface TraceWaterfallProps {
@@ -62,7 +61,7 @@ const KIND_BAR_COMPLETED: Record<SpanKind, string> = {
 function StatusIcon({ status }: { status: SpanStatus }) {
   switch (status) {
     case "running":
-      return <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent-bright" />;
+      return <GradientSpinner className="h-4 w-4 text-ink-muted" />;
     case "completed":
       return <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />;
     case "failed":
@@ -141,7 +140,7 @@ export function TraceWaterfall({
         </div>
       </div>
 
-      <div className="divide-y divide-line/70">
+      <div className="space-y-1 p-1.5">
         {spans.map((span) => {
           const isSelected = span.id === selectedSpanId;
           const activeDuration =
@@ -175,9 +174,9 @@ export function TraceWaterfall({
               key={span.id}
               type="button"
               onClick={() => onSelectSpan(span.id)}
-              className={`grid w-full grid-cols-[minmax(280px,1fr)_minmax(240px,1.15fr)] items-center gap-5 px-5 py-3.5 text-left transition ${
+              className={`grid w-full grid-cols-[minmax(280px,1fr)_minmax(240px,1.15fr)] items-center gap-5 rounded-lg px-4 py-3 text-left outline-none transition ${
                 isSelected
-                  ? "bg-surface-elevated/80 ring-1 ring-inset ring-accent/40"
+                  ? "bg-surface-elevated/80 ring-1 ring-inset ring-accent/45"
                   : "hover:bg-surface/80"
               }`}
             >

@@ -3,6 +3,8 @@ export type { BadgeShape, BadgeSize, BadgeTone } from "./Badge";
 export { Button } from "./Button";
 export type { ButtonSize, ButtonVariant } from "./Button";
 export { Checkbox } from "./Checkbox";
+export { CopyButton } from "./CopyButton";
+export { GradientSpinner } from "./GradientSpinner";
 export { Input, Select, Textarea } from "./Input";
 export { Markdown } from "./Markdown";
 export { Panel } from "./Panel";

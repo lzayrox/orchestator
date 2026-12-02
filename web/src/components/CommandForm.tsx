@@ -100,14 +100,11 @@ export function CommandForm({
   const canSubmit = Boolean(userGoal.trim() && repoPath.trim() && !disabled);
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="rounded-2xl border border-line bg-canvas/95 shadow-[0_10px_32px_rgba(0,0,0,0.45)]"
-    >
-      <div className="flex flex-wrap items-center gap-1.5 px-3.5 py-2">
+    <form onSubmit={handleSubmit} className="flex flex-col">
+      <div className="-mb-2 flex w-full flex-wrap items-center gap-1.5 rounded-t-xl border border-b-0 border-line bg-canvas/90 px-3.5 pb-3.5 pt-2">
         <span
           title={repoPath || "Select a project in the sidebar"}
-          className="inline-flex max-w-[200px] items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-ink-secondary"
+          className="inline-flex max-w-[200px] items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs font-medium text-ink-secondary"
         >
           <Folder className="h-3.5 w-3.5 shrink-0 text-accent-soft" />
           <span className="truncate">{repoBasename(repoPath)}</span>
@@ -121,7 +118,7 @@ export function CommandForm({
           aria-pressed={isolateWithoutGit}
           title="Create a temporary copy if the project does not use Git"
           className={cn(
-            "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-all",
+            "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs transition-all",
             isolateWithoutGit
               ? "chip-neon-indigo"
               : "border-transparent text-ink-muted hover:bg-surface-elevated/50 hover:text-ink-secondary",
@@ -137,7 +134,7 @@ export function CommandForm({
           aria-pressed={requireApproval}
           title="Pause before applying changes to review the diff"
           className={cn(
-            "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-all",
+            "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs transition-all",
             requireApproval
               ? "chip-neon-amber"
               : "border-transparent text-ink-muted hover:bg-surface-elevated/50 hover:text-ink-secondary",
@@ -148,7 +145,7 @@ export function CommandForm({
         </button>
       </div>
 
-      <div className="-mx-px -mb-px rounded-2xl border border-line-strong/80 bg-surface/95 px-4 pb-3 pt-3.5 transition-colors focus-within:border-accent/50 focus-within:ring-1 focus-within:ring-accent/20">
+      <div className="relative z-10 rounded-xl border border-line-strong bg-surface/95 px-4 pb-3 pt-3.5 shadow-[0_10px_32px_rgba(0,0,0,0.45)] transition-colors focus-within:border-accent/70 focus-within:shadow-[0_10px_32px_rgba(0,0,0,0.45),0_0_0_2px_oklch(62%_0.21_264/0.18)]">
         <textarea
           ref={textareaRef}
           id="userGoal"

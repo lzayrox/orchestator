@@ -21,6 +21,10 @@ export function useWorkbench() {
     resetApprovalRef.current();
   }, []);
 
+  const handleSessionStarted = useCallback(() => {
+    void reloadSessionsRef.current();
+  }, []);
+
   const handleRunFinished = useCallback(() => {
     void reloadSessionsRef.current();
   }, []);
@@ -37,6 +41,7 @@ export function useWorkbench() {
   } = useOrchestrateRun({
     config,
     onBeforeRun: handleBeforeRun,
+    onSessionStarted: handleSessionStarted,
     onRunFinished: handleRunFinished,
   });
 

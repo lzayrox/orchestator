@@ -1,8 +1,9 @@
-import { Fragment, isValidElement, useState, type ReactNode } from "react";
-import { Check, Copy } from "lucide-react";
+import { Fragment, isValidElement, useMemo, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cn } from "../../utils/cn";
+import { formatLanguageLabel, highlightCode } from "../../utils/highlightCode";
+import { CopyButton } from "./CopyButton";
 
 interface MarkdownProps {
   content: string;
@@ -26,7 +27,8 @@ function normalizeMarkdown(text: string): string {
   let normalized = text
     .replace(/\u00A0/g, " ")
     .replace(/[\u200B\uFEFF]/g, "")
-    .replace(/^\\(#{1,6})\s+/gm, "$1 ");
+    .replace(/^\\(#{1,6})\s+/gm, "$1 ")
+    .replace(/\|\s+\|(\s*\d+\s*\|)/g, "|\n|$1");
 
   for (const [pattern, replacement] of INLINE_LATEX_REPLACEMENTS) {
     normalized = normalized.replace(pattern, replacement);
@@ -67,6 +69,39 @@ function extractText(node: ReactNode): string {
   return "";
 }
 
+const CALLOUT_STYLES: ReadonlyArray<{ pattern: RegExp; className: string }> = [
+  {
+    pattern: /^\s*(warning|advertencia|caution)\s*:/i,
+    className:
+      "border-l-2 border-amber-400/80 bg-amber-500/[0.08] text-amber-100/90",
+  },
+  {
+    pattern: /^\s*(tip|consejo)\s*:/i,
+    className:
+      "border-l-2 border-emerald-400/80 bg-emerald-500/[0.08] text-emerald-100/90",
+  },
+  {
+    pattern: /^\s*(note|nota|important|importante)\s*:/i,
+    className:
+      "border-l-2 border-sky-400/80 bg-sky-500/[0.08] text-sky-100/90",
+  },
+  {
+    pattern: /^\s*(summary|resumen)\s*:/i,
+    className:
+      "border-l-2 border-accent/80 bg-accent/[0.08] text-ink-secondary",
+  },
+];
+
+function resolveCalloutClass(children: ReactNode): string {
+  const text = extractText(children);
+  for (const item of CALLOUT_STYLES) {
+    if (item.pattern.test(text)) {
+      return item.className;
+    }
+  }
+  return "border-l-2 border-accent/70 bg-surface/40 text-ink-muted";
+}
+
 function CodeBlock({
   language,
   code,
@@ -74,44 +109,21 @@ function CodeBlock({
   language: string | null;
   code: string;
 }) {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      return;
-    }
-  };
+  const highlightedHtml = useMemo(
+    () => highlightCode(code, language),
+    [code, language],
+  );
 
   return (
-    <div className="my-3 overflow-hidden rounded-lg border border-line bg-canvas">
-      <div className="flex items-center justify-between border-b border-line bg-surface/80 px-3 py-1.5">
-        <span className="font-mono text-[11px] text-ink-muted">
-          {language ?? "code"}
+    <div className="code-block mt-1.5 mb-3 overflow-hidden rounded-lg border border-line bg-[#0d1117] leading-normal">
+      <div className="flex items-center justify-between border-b border-line bg-surface/80 px-3 py-1">
+        <span className="font-mono text-[11px] leading-none text-ink-muted">
+          {formatLanguageLabel(language)}
         </span>
-        <button
-          type="button"
-          onClick={() => void handleCopy()}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-ink-muted transition hover:bg-surface-elevated hover:text-ink"
-        >
-          {copied ? (
-            <>
-              <Check className="h-3 w-3 text-emerald-400" />
-              Copied
-            </>
-          ) : (
-            <>
-              <Copy className="h-3 w-3" />
-              Copy
-            </>
-          )}
-        </button>
+        <CopyButton text={code} size="xs" />
       </div>
-      <pre className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-ink-secondary">
-        <code>{code}</code>
+      <pre className="code-highlight overflow-x-auto px-3.5 py-2.5 font-mono text-[12.5px] leading-[1.6] text-[#c9d1d9]">
+        <code dangerouslySetInnerHTML={{ __html: highlightedHtml }} />
       </pre>
     </div>
   );
@@ -119,37 +131,37 @@ function CodeBlock({
 
 const MARKDOWN_COMPONENTS: Components = {
   h1: ({ children }) => (
-    <h1 className="mb-3 mt-5 border-b border-line pb-1.5 text-base font-semibold text-ink first:mt-0">
+    <h1 className="mb-2.5 mt-6 border-b border-line pb-1.5 text-xl font-semibold text-ink first:mt-0">
       {children}
     </h1>
   ),
   h2: ({ children }) => (
-    <h2 className="mb-2.5 mt-5 border-b border-line/70 pb-1 text-sm font-semibold text-ink first:mt-0">
+    <h2 className="mb-2 mt-5 border-b border-line/70 pb-1 text-[1.0625rem] font-semibold text-ink first:mt-0">
       {children}
     </h2>
   ),
   h3: ({ children }) => (
-    <h3 className="mb-2 mt-4 text-sm font-medium text-ink first:mt-0">
+    <h3 className="mb-1.5 mt-4 text-[0.9375rem] font-semibold text-ink first:mt-0">
       {children}
     </h3>
   ),
   h4: ({ children }) => (
-    <h4 className="mb-1.5 mt-3 text-xs font-semibold uppercase tracking-wide text-ink-subtle first:mt-0">
+    <h4 className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wider text-ink-subtle first:mt-0">
       {children}
     </h4>
   ),
   p: ({ children }) => (
-    <p className="my-2.5 text-sm leading-relaxed text-ink-secondary first:mt-0 last:mb-0">
+    <p className="my-2.5 text-[0.9375rem] leading-7 text-ink-secondary first:mt-0 last:mb-0">
       {renderWithLineBreaks(children)}
     </p>
   ),
   ul: ({ children }) => (
-    <ul className="my-2.5 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-ink-secondary">
+    <ul className="my-2.5 list-disc space-y-1.5 pl-5 text-[0.9375rem] leading-7 text-ink-secondary">
       {children}
     </ul>
   ),
   ol: ({ children }) => (
-    <ol className="my-2.5 list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-ink-secondary">
+    <ol className="my-2.5 list-decimal space-y-1.5 pl-5 text-[0.9375rem] leading-7 text-ink-secondary">
       {children}
     </ol>
   ),
@@ -162,7 +174,12 @@ const MARKDOWN_COMPONENTS: Components = {
   em: ({ children }) => <em className="italic text-ink-subtle">{children}</em>,
   hr: () => <hr className="my-4 border-line" />,
   blockquote: ({ children }) => (
-    <blockquote className="my-3 border-l-2 border-accent/70 bg-surface/40 py-1.5 pl-3.5 pr-3 text-sm text-ink-muted">
+    <blockquote
+      className={cn(
+        "my-3 rounded-r-lg py-2 pl-3.5 pr-3 text-[0.9375rem] leading-7",
+        resolveCalloutClass(children),
+      )}
+    >
       {children}
     </blockquote>
   ),
@@ -234,7 +251,7 @@ const MARKDOWN_COMPONENTS: Components = {
 
 export function Markdown({ content, className }: MarkdownProps) {
   return (
-    <div className={cn("min-w-0 break-words", className)}>
+    <div className={cn("markdown-body min-w-0 break-words", className)}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={MARKDOWN_COMPONENTS}
