@@ -18,6 +18,10 @@ export const TaskModeSchema = z.enum(["read-only", "write"]);
 
 export type TaskMode = z.infer<typeof TaskModeSchema>;
 
+export const SubtaskKindSchema = z.enum(["implement", "audit", "synthesis"]);
+
+export type SubtaskKind = z.infer<typeof SubtaskKindSchema>;
+
 export const ProviderCapabilitiesSchema = z.object({
   canPlan: z.boolean(),
   canWork: z.boolean(),
@@ -37,7 +41,7 @@ export const WorkerTaskInputSchema = z.object({
   worktreePath: z.string(),
   targetFiles: z.array(z.string()).default([]),
   mode: TaskModeSchema.default("write"),
-  taskKind: z.enum(["implement", "audit", "synthesis"]).optional(),
+  taskKind: SubtaskKindSchema.optional(),
   maxToolSteps: z.number().int().min(1).optional(),
   systemContext: z.string().optional(),
   model: z.string().optional(),

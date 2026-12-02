@@ -11,12 +11,15 @@ export type RouteCategory =
 
 export interface SessionStartedEvent {
   sessionId: string;
+  turnId?: string;
+  turnIndex?: number;
   timestamp: number;
 }
 
 export interface RouteEvent {
   strategy: SessionStrategy;
   category: RouteCategory;
+  complexity?: "low" | "medium" | "high";
   recommendedWorker: string;
   targetFiles: string[];
   reasoning: string;

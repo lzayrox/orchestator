@@ -1,3 +1,4 @@
+import type { DoneEvent } from "./events";
 import type { ExecutionPlan } from "./subtask";
 
 export type SessionStrategy = "direct-answer" | "single-worker" | "full-dag";
@@ -34,7 +35,7 @@ export interface Session {
   strategy: SessionStrategy | null;
   status: SessionStatus;
   plan: ExecutionPlan | null;
-  result: unknown | null;
+  result: DoneEvent | null;
   approval?: SessionApprovalInfo | null;
   errorMessage: string | null;
   durationMs: number | null;
@@ -45,6 +46,7 @@ export interface Session {
 export interface SubtaskRun {
   id: string;
   sessionId: string;
+  turnId?: string | null;
   taskId: string;
   title: string;
   workerId: string;
@@ -57,7 +59,24 @@ export interface SubtaskRun {
   updatedAt: number;
 }
 
+export interface SessionTurn {
+  id: string;
+  sessionId: string;
+  turnIndex: number;
+  userGoal: string;
+  strategy: SessionStrategy | null;
+  status: SessionStatus;
+  plan: ExecutionPlan | null;
+  result: DoneEvent | null;
+  errorMessage: string | null;
+  durationMs: number | null;
+  createdAt: number;
+  updatedAt: number;
+  subtasks: SubtaskRun[];
+}
+
 export interface SessionDetail {
   session: Session;
   subtasks: SubtaskRun[];
+  turns: SessionTurn[];
 }

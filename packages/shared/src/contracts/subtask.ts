@@ -1,9 +1,5 @@
 import { z } from "zod";
-import { TaskModeSchema } from "./provider";
-
-export const SubtaskKindSchema = z.enum(["implement", "audit", "synthesis"]);
-
-export type SubtaskKind = z.infer<typeof SubtaskKindSchema>;
+import { SubtaskKindSchema, TaskModeSchema } from "./provider";
 
 export const SubtaskSchema = z.object({
   id: z.string().describe("Unique short slug ID, e.g. 'task-1-auth-schema'"),
