@@ -17,56 +17,76 @@
         "roles": [],
         "strengthTier": "balanced"
       },
-      "models": [
-        {
-          "model": "gemma-4-12b",
+      "profiles": {
+        "fast-vision": {
           "capabilities": {
             "canPlan": true,
             "canWork": true,
             "supportsVision": true,
-            "maxConcurrency": 6,
-            "roles": ["code", "audit", "vision"],
             "strengthTier": "fast"
           }
         },
-        {
-          "model": "gpt-oss-120b",
+        "reasoning": {
           "capabilities": {
             "canPlan": true,
             "canWork": true,
-            "maxConcurrency": 3,
             "roles": ["audit", "reasoning", "synthesis"],
             "strengthTier": "strong"
           }
         },
-        {
-          "model": "qwen3-coder-next",
+        "coder": {
           "capabilities": {
             "canWork": true,
-            "maxConcurrency": 4,
             "roles": ["code"],
             "strengthTier": "fast"
           }
         },
-        {
-          "model": "gpt-oss-20b",
+        "balanced": {
           "capabilities": {
             "canPlan": true,
             "canWork": true,
-            "maxConcurrency": 4,
-            "roles": ["code", "audit", "reasoning", "synthesis"],
             "strengthTier": "balanced"
+          }
+        }
+      },
+      "models": [
+        {
+          "model": "gemma-4-12b",
+          "profile": "fast-vision",
+          "capabilities": {
+            "maxConcurrency": 6,
+            "roles": ["code", "audit", "vision"]
+          }
+        },
+        {
+          "model": "gpt-oss-120b",
+          "profile": "reasoning",
+          "capabilities": {
+            "maxConcurrency": 3
+          }
+        },
+        {
+          "model": "qwen3-coder-next",
+          "profile": "coder",
+          "capabilities": {
+            "maxConcurrency": 4
+          }
+        },
+        {
+          "model": "gpt-oss-20b",
+          "profile": "balanced",
+          "capabilities": {
+            "maxConcurrency": 4,
+            "roles": ["code", "audit", "reasoning", "synthesis"]
           }
         },
         {
           "model": "gemma-4-31b",
+          "profile": "balanced",
           "capabilities": {
-            "canPlan": true,
-            "canWork": true,
             "supportsVision": true,
             "maxConcurrency": 2,
-            "roles": ["audit", "synthesis", "vision"],
-            "strengthTier": "balanced"
+            "roles": ["audit", "synthesis", "vision"]
           }
         }
       ]
@@ -82,15 +102,33 @@
         "roles": ["code", "audit", "reasoning", "synthesis", "vision"],
         "strengthTier": "strong"
       },
+      "defaultFlags": {
+        "common": ["--ephemeral", "--skip-git-repo-check", "--color", "never"],
+        "structured": ["-s", "read-only"]
+      },
+      "profiles": {
+        "worker": {
+          "capabilities": {
+            "canPlan": false,
+            "canWork": true
+          }
+        },
+        "planner": {
+          "capabilities": {
+            "canPlan": true,
+            "canWork": true
+          }
+        }
+      },
       "models": [
         {
-          "model": "gpt-6.2-sol"
+          "model": "gpt-6.2-sol",
+          "profile": "worker"
         },
         {
           "model": "gpt-6.2-astra",
+          "profile": "planner",
           "capabilities": {
-            "canPlan": true,
-            "canWork": true,
             "maxConcurrency": 1
           }
         }
@@ -107,25 +145,46 @@
         "roles": ["code", "audit", "reasoning", "synthesis", "vision"],
         "strengthTier": "strong"
       },
+      "defaultFlags": {
+        "common": ["--dangerously-skip-permissions"],
+        "structured": ["--mode", "plan"]
+      },
+      "profiles": {
+        "worker": {
+          "capabilities": {
+            "canPlan": false
+          }
+        },
+        "planner": {
+          "capabilities": {
+            "canPlan": true
+          },
+          "flags": {
+            "structured": ["--mode", "plan"]
+          }
+        }
+      },
       "models": [
         {
-          "model": "gemini-4-hydrogen-medium"
+          "model": "gemini-4-hydrogen-medium",
+          "profile": "worker"
         },
         {
-          "model": "gemini-4-hydrogen-high"
-        },
-        {
-          "model": "gemini-4-neon-high",
-          "capabilities": {
-            "canPlan": true,
-            "maxConcurrency": 1
-          }
+          "model": "gemini-4-hydrogen-high",
+          "profile": "worker"
         },
         {
           "model": "gemini-4-neon-medium",
+          "profile": "planner",
           "capabilities": {
-            "canPlan": true,
             "maxConcurrency": 2
+          }
+        },
+        {
+          "model": "gemini-4-neon-high",
+          "profile": "planner",
+          "capabilities": {
+            "maxConcurrency": 1
           }
         }
       ]
