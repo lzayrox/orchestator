@@ -3,8 +3,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type OpenAI from "openai";
-import { OpenAICompatibleAdapter } from "../modules/providers/adapters/openai.adapter";
-import { RouteDecisionSchema } from "../modules/router/router";
+import { OpenAICompatibleAdapter } from "./openai.adapter";
+import { RouteDecisionSchema } from "../../router/router";
 
 interface StubCompletionResponse {
   choices: Array<{
@@ -319,13 +319,20 @@ describe("OpenAICompatibleAdapter.generateStructured repair retry", () => {
   test("preloads targetFiles into the first turn and respects custom maxToolSteps", async () => {
     const tempDir = await mkdtemp(join(tmpdir(), "orch-preload-"));
     try {
-      await writeFile(join(tempDir, "App.tsx"), "export function App() { return null; }\n");
-      await writeFile(join(tempDir, "index.css"), "@import \"tailwindcss\";\n");
+      await writeFile(
+        join(tempDir, "App.tsx"),
+        "export function App() { return null; }\n",
+      );
+      await writeFile(join(tempDir, "index.css"), '@import "tailwindcss";\n');
 
       const { client, calls } = createStubOpenAIClient([
         {
           choices: [{ message: { content: "Audited in a single turn." } }],
-          usage: { prompt_tokens: 120, completion_tokens: 30, total_tokens: 150 },
+          usage: {
+            prompt_tokens: 120,
+            completion_tokens: 30,
+            total_tokens: 150,
+          },
         },
       ]);
 
@@ -341,7 +348,8 @@ describe("OpenAICompatibleAdapter.generateStructured repair retry", () => {
           worktreePath: tempDir,
           timeoutMs: 10_000,
         },
-        (entry) => progress.push(`[${entry.type.toUpperCase()}]: ${entry.text}\n`),
+        (entry) =>
+          progress.push(`[${entry.type.toUpperCase()}]: ${entry.text}\n`),
       );
 
       expect(result.success).toBe(true);
@@ -352,7 +360,9 @@ describe("OpenAICompatibleAdapter.generateStructured repair retry", () => {
       expect(firstUserMessage).toContain("=== index.css (lines 1-2 of 2) ===");
       expect(firstUserMessage).toContain("Target files not preloaded");
       expect(firstUserMessage).toContain("../escape.txt");
-      expect(progress.join("")).toContain("preloaded 2 file(s): App.tsx, index.css");
+      expect(progress.join("")).toContain(
+        "preloaded 2 file(s): App.tsx, index.css",
+      );
     } finally {
       await rm(tempDir, { recursive: true, force: true });
     }

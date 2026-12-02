@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 import type { ExecutionPlan, Subtask } from "@orchestrator/shared";
 import {
   normalizePlanSubtasks,
+  selectPlannerId,
   validateExecutionDag,
-} from "../modules/planner/planner";
-import type { ProviderEntrySummary } from "../modules/providers/registry";
+} from "./planner";
+import type { ProviderEntrySummary } from "../providers/registry";
 
 function makeTask(
   id: string,
@@ -213,5 +214,83 @@ describe("normalizePlanSubtasks role-aware model routing", () => {
 
     expect(normalized.subtasks[0]?.recommendedWorker).toBe("odu:gemma-4-31b");
     expect(normalized.subtasks[1]?.recommendedWorker).toBe("codex:gpt-6.2-sol");
+  });
+});
+
+describe("selectPlannerId complexity-aware planner routing", () => {
+  const planners: ProviderEntrySummary[] = [
+    {
+      id: "odu:gemma-4-31b",
+      group: "odu",
+      model: "gemma-4-31b",
+      kind: "api",
+      available: true,
+      capabilities: {
+        canPlan: true,
+        canWork: true,
+        editsFilesNatively: false,
+        supportsVision: true,
+        costTier: "free",
+        maxConcurrency: 3,
+        roles: ["audit", "synthesis"],
+        strengthTier: "balanced",
+      },
+    },
+    {
+      id: "odu:gpt-oss-120b",
+      group: "odu",
+      model: "gpt-oss-120b",
+      kind: "api",
+      available: true,
+      capabilities: {
+        canPlan: true,
+        canWork: true,
+        editsFilesNatively: false,
+        supportsVision: false,
+        costTier: "free",
+        maxConcurrency: 2,
+        roles: ["audit", "reasoning", "synthesis"],
+        strengthTier: "strong",
+      },
+    },
+    {
+      id: "agy:gemini-4-neon-high",
+      group: "agy",
+      model: "gemini-4-neon-high",
+      kind: "cli",
+      available: true,
+      capabilities: {
+        canPlan: true,
+        canWork: true,
+        editsFilesNatively: true,
+        supportsVision: true,
+        costTier: "subscription",
+        maxConcurrency: 1,
+        roles: ["code", "audit", "reasoning", "synthesis"],
+        strengthTier: "strong",
+      },
+    },
+  ];
+
+  test("selects strong CLI planner for high complexity tasks", () => {
+    expect(selectPlannerId(planners, "high")).toBe("agy:gemini-4-neon-high");
+  });
+
+  test("selects strongest free API planner for low and medium complexity tasks", () => {
+    expect(selectPlannerId(planners, "medium")).toBe("odu:gpt-oss-120b");
+    expect(selectPlannerId(planners, "low")).toBe("odu:gpt-oss-120b");
+  });
+
+  test("honors explicit manual override when available", () => {
+    expect(selectPlannerId(planners, "high", "odu:gemma-4-31b")).toBe(
+      "odu:gemma-4-31b",
+    );
+  });
+
+  test("falls back to strongest available API planner when CLI planner is offline", () => {
+    const apiOnly = planners.map((p) =>
+      p.kind === "cli" ? { ...p, available: false } : p,
+    );
+    expect(selectPlannerId(apiOnly, "high")).toBe("odu:gpt-oss-120b");
   });
 });

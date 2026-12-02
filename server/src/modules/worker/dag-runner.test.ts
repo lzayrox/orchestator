@@ -8,9 +8,9 @@ import type {
   WorkerTaskInput,
   WorkerTaskOutput,
 } from "@orchestrator/shared";
-import { registry } from "../modules/providers/registry";
-import type { WorkerAgent } from "../modules/providers/types";
-import { DagRunner } from "../modules/worker/runner";
+import { registry } from "../providers/registry";
+import type { WorkerAgent } from "../providers/types";
+import { DagRunner } from "./runner";
 
 function createTestWorker(config: {
   id: string;
@@ -366,7 +366,10 @@ describe("DagRunner real scheduling, concurrency, and failure propagation", () =
           if (input.taskId === "edit-a") {
             await Bun.sleep(10);
             await writeFile(join(input.worktreePath, "a.txt"), "updated-a\n");
-            await writeFile(join(input.worktreePath, "created-a.txt"), "new-a\n");
+            await writeFile(
+              join(input.worktreePath, "created-a.txt"),
+              "new-a\n",
+            );
           } else {
             await Bun.sleep(25);
             await writeFile(join(input.worktreePath, "b.txt"), "updated-b\n");
@@ -412,11 +415,15 @@ describe("DagRunner real scheduling, concurrency, and failure propagation", () =
     };
 
     const runner = new DagRunner();
-    const res = await runner.runPlan(plan, repoDir, { isolateWithoutGit: true });
+    const res = await runner.runPlan(plan, repoDir, {
+      isolateWithoutGit: true,
+    });
 
     expect(res.success).toBe(true);
     expect(await readFile(join(repoDir, "a.txt"), "utf8")).toBe("updated-a\n");
-    expect(await readFile(join(repoDir, "created-a.txt"), "utf8")).toBe("new-a\n");
+    expect(await readFile(join(repoDir, "created-a.txt"), "utf8")).toBe(
+      "new-a\n",
+    );
     expect(await readFile(join(repoDir, "b.txt"), "utf8")).toBe("updated-b\n");
     await expect(stat(join(repoDir, "remove-me.txt"))).rejects.toThrow();
 
@@ -431,11 +438,17 @@ describe("DagRunner real scheduling, concurrency, and failure propagation", () =
         handler: async (input) => {
           if (input.taskId === "first") {
             await Bun.sleep(10);
-            await writeFile(join(input.worktreePath, "shared.txt"), "v1-first\n");
+            await writeFile(
+              join(input.worktreePath, "shared.txt"),
+              "v1-first\n",
+            );
           } else {
             secondWorktreePath = input.worktreePath;
             await Bun.sleep(30);
-            await writeFile(join(input.worktreePath, "shared.txt"), "v2-second\n");
+            await writeFile(
+              join(input.worktreePath, "shared.txt"),
+              "v2-second\n",
+            );
           }
           return {
             success: true,
@@ -484,11 +497,15 @@ describe("DagRunner real scheduling, concurrency, and failure propagation", () =
       expect(conflictRes.success).toBe(false);
       expect(conflictRes.results["first"]?.success).toBe(true);
       expect(conflictRes.results["second"]?.success).toBe(false);
-      expect(conflictRes.results["second"]?.error).toContain("Temp copy merge conflict");
-      expect(await readFile(join(repoDir, "shared.txt"), "utf8")).toBe("v1-first\n");
-      expect(await readFile(join(secondWorktreePath, "shared.txt"), "utf8")).toBe(
-        "v2-second\n",
+      expect(conflictRes.results["second"]?.error).toContain(
+        "Temp copy merge conflict",
       );
+      expect(await readFile(join(repoDir, "shared.txt"), "utf8")).toBe(
+        "v1-first\n",
+      );
+      expect(
+        await readFile(join(secondWorktreePath, "shared.txt"), "utf8"),
+      ).toBe("v2-second\n");
     } finally {
       if (secondWorktreePath) {
         await rm(secondWorktreePath, { recursive: true, force: true });
@@ -537,7 +554,9 @@ describe("DagRunner real scheduling, concurrency, and failure propagation", () =
     };
 
     const runner = new DagRunner();
-    const res = await runner.runPlan(plan, repoDir, { isolateWithoutGit: true });
+    const res = await runner.runPlan(plan, repoDir, {
+      isolateWithoutGit: true,
+    });
 
     expect(res.success).toBe(true);
     expect(receivedMode).toBe("read-only");

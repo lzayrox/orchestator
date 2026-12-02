@@ -12,17 +12,13 @@ import type {
   SubtaskRun,
   WorkerTaskOutput,
 } from "@orchestrator/shared";
-import { OrchestrateTaskUseCase } from "../modules/orchestrator/orchestrate.usecase";
-import type {
-  PlannerPort,
-  RouterPort,
-  RunnerPort,
-} from "../modules/orchestrator/orchestrator.ports";
-import { DirectAnswerStrategy } from "../modules/orchestrator/strategies/direct-answer.strategy";
-import { FullDagStrategy } from "../modules/orchestrator/strategies/full-dag.strategy";
-import { PlanExecutionService } from "../modules/orchestrator/strategies/plan-execution.service";
-import { SingleWorkerStrategy } from "../modules/orchestrator/strategies/single-worker.strategy";
-import type { SessionRepository } from "../modules/sessions/session.port";
+import { OrchestrateTaskUseCase } from "./orchestrate.usecase";
+import type { PlannerPort, RouterPort, RunnerPort } from "./orchestrator.ports";
+import { DirectAnswerStrategy } from "./strategies/direct-answer.strategy";
+import { FullDagStrategy } from "./strategies/full-dag.strategy";
+import { PlanExecutionService } from "./strategies/plan-execution.service";
+import { SingleWorkerStrategy } from "./strategies/single-worker.strategy";
+import type { SessionRepository } from "../sessions/session.port";
 
 class InMemorySessionRepository implements SessionRepository {
   readonly sessions = new Map<string, Session>();
@@ -70,7 +66,7 @@ class InMemorySessionRepository implements SessionRepository {
     const s = this.sessions.get(sessionId);
     if (s) {
       s.status = status;
-      s.result = result;
+      s.result = (result as Session["result"]) ?? null;
       s.durationMs = durationMs;
     }
   }
@@ -162,7 +158,11 @@ class InMemorySessionRepository implements SessionRepository {
   getSession(sessionId: string): SessionDetail | null {
     const session = this.sessions.get(sessionId);
     if (!session) return null;
-    return { session, subtasks: this.subtasks.get(sessionId) ?? [] };
+    return {
+      session,
+      subtasks: this.subtasks.get(sessionId) ?? [],
+      turns: [],
+    };
   }
 
   deleteSession(sessionId: string): boolean {
@@ -268,7 +268,10 @@ describe("OrchestrateTaskUseCase end-to-end strategies and SSE event contract", 
 
     const doneEvent = events[2];
     expect(doneEvent?.event).toBe("done");
-    if (doneEvent?.event === "done" && doneEvent.data.strategy === "direct-answer") {
+    if (
+      doneEvent?.event === "done" &&
+      doneEvent.data.strategy === "direct-answer"
+    ) {
       expect(doneEvent.data.sessionId).toBe(sessionId);
       expect(doneEvent.data.success).toBe(true);
       expect(doneEvent.data.group).toBe("odu");
@@ -441,5 +444,123 @@ describe("OrchestrateTaskUseCase end-to-end strategies and SSE event contract", 
     const stored = sessions.getSession(sessionId);
     expect(stored?.session.status).toBe("failed");
     expect(stored?.session.errorMessage).toBe("Router provider offline");
+  });
+
+  test("does not create a ghost session when signal is already aborted", async () => {
+    const sessions = new InMemorySessionRepository();
+    let routerCalled = false;
+    const router: RouterPort = {
+      classify: async () => {
+        routerCalled = true;
+        throw new Error("Should not be called");
+      },
+    };
+
+    const useCase = new OrchestrateTaskUseCase({
+      router,
+      sessions,
+      strategies: [],
+    });
+
+    const controller = new AbortController();
+    controller.abort();
+
+    const { events, emit } = createEventCollector();
+    const sessionId = await useCase.execute(
+      { userGoal: "Aborted early", repoPath: "/tmp/repo" },
+      emit,
+      controller.signal,
+    );
+
+    expect(routerCalled).toBe(false);
+    expect(sessions.getSession(sessionId)).toBeNull();
+    expect(events.map((e) => e.event)).toEqual(["error"]);
+    expect(events[0]?.data).toEqual({
+      sessionId,
+      message: "Execution aborted by client.",
+    });
+  });
+
+  test("stops before strategy execution when signal aborts during routing", async () => {
+    const sessions = new InMemorySessionRepository();
+    const controller = new AbortController();
+    let strategyExecuted = false;
+
+    const router: RouterPort = {
+      classify: async () => {
+        controller.abort();
+        return {
+          strategy: "direct-answer",
+          category: "question",
+          recommendedWorker: "api:fast",
+          targetFiles: [],
+          reasoning: "simple",
+          group: "api",
+          model: "fast",
+        };
+      },
+    };
+
+    const useCase = new OrchestrateTaskUseCase({
+      router,
+      sessions,
+      strategies: [
+        {
+          strategy: "direct-answer",
+          execute: async () => {
+            strategyExecuted = true;
+          },
+        },
+      ],
+    });
+
+    const { events, emit } = createEventCollector();
+    const sessionId = await useCase.execute(
+      { userGoal: "Cancel mid-flight", repoPath: "/tmp/repo" },
+      emit,
+      controller.signal,
+    );
+
+    expect(strategyExecuted).toBe(false);
+    expect(events.map((e) => e.event)).toEqual(["session", "error"]);
+    const stored = sessions.getSession(sessionId);
+    expect(stored?.session.status).toBe("failed");
+    expect(stored?.session.errorMessage).toBe("Execution aborted by client.");
+  });
+
+  test("emits error without calling failSession when createSession throws", async () => {
+    const sessions = new InMemorySessionRepository();
+    let failCalled = false;
+    sessions.createSession = () => {
+      throw new Error("SQLite disk full");
+    };
+    sessions.failSession = () => {
+      failCalled = true;
+    };
+
+    const router: RouterPort = {
+      classify: async () => {
+        throw new Error("Should not be called");
+      },
+    };
+
+    const useCase = new OrchestrateTaskUseCase({
+      router,
+      sessions,
+      strategies: [],
+    });
+
+    const { events, emit } = createEventCollector();
+    const sessionId = await useCase.execute(
+      { userGoal: "DB failure", repoPath: "/tmp/repo" },
+      emit,
+    );
+
+    expect(failCalled).toBe(false);
+    expect(events.map((e) => e.event)).toEqual(["error"]);
+    expect(events[0]?.data).toEqual({
+      sessionId,
+      message: "SQLite disk full",
+    });
   });
 });

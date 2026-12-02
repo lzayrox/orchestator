@@ -1,9 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GitWorktreeStrategy } from "../modules/worker/workspace";
-import { CliWorkerAdapter } from "../modules/providers/adapters/cli.adapter";
+import { GitWorktreeStrategy } from "./workspace";
+import { CliWorkerAdapter } from "../providers/adapters/cli.adapter";
 
 async function execGit(args: string[], cwd: string): Promise<void> {
   const proc = Bun.spawn(["git", ...args], {
@@ -48,8 +55,12 @@ describe("GitWorktreeStrategy validation and CliWorkerAdapter stderr streaming",
     try {
       await writeFile(join(ws.path, "readme.txt"), "modified\n");
       await expect(ws.mergeBack!()).rejects.toThrow("Failed to commit changes");
-      expect(await readFile(join(ws.path, "readme.txt"), "utf8")).toBe("modified\n");
-      expect(await readFile(join(repoDir, "readme.txt"), "utf8")).toBe("hello\n");
+      expect(await readFile(join(ws.path, "readme.txt"), "utf8")).toBe(
+        "modified\n",
+      );
+      expect(await readFile(join(repoDir, "readme.txt"), "utf8")).toBe(
+        "hello\n",
+      );
     } finally {
       await ws.cleanup();
     }

@@ -76,7 +76,7 @@ class StubSessionRepo implements SessionRepository {
     const s = this.sessions.get(sessionId);
     if (s) {
       s.status = status;
-      s.result = result;
+      s.result = (result as Session["result"]) ?? null;
       s.durationMs = durationMs;
     }
   }
@@ -101,7 +101,7 @@ class StubSessionRepo implements SessionRepository {
   getSession(sessionId: string): SessionDetail | null {
     const session = this.sessions.get(sessionId);
     if (!session) return null;
-    return { session, subtasks: [] as SubtaskRun[] };
+    return { session, subtasks: [] as SubtaskRun[], turns: [] };
   }
 
   deleteSession(sessionId: string): boolean {

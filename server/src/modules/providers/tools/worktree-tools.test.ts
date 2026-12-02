@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveSafePath } from "../modules/providers/tools/safe-path";
-import { defaultWorktreeTools } from "../modules/providers/tools/tool-registry";
+import { resolveSafePath } from "./safe-path";
+import { defaultWorktreeTools } from "./tool-registry";
 
 describe("Worktree tools and filesystem sandbox", () => {
   let worktreeDir: string;
@@ -29,11 +29,11 @@ describe("Worktree tools and filesystem sandbox", () => {
     );
     await Bun.write(
       join(worktreeDir, "src/App.tsx"),
-      "export function App() {\n  return <main className=\"font-mono\">hi</main>;\n}\n",
+      'export function App() {\n  return <main className="font-mono">hi</main>;\n}\n',
     );
     await Bun.write(
       join(worktreeDir, "index.html"),
-      "<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Inter\" />\n",
+      '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter" />\n',
     );
     await Bun.write(
       join(worktreeDir, "src/index.css"),
@@ -47,10 +47,7 @@ describe("Worktree tools and filesystem sandbox", () => {
       join(worktreeDir, "bun.lock"),
       "needle-in-lockfile\n".repeat(50),
     );
-    await Bun.write(
-      join(worktreeDir, "data.db"),
-      "needle-in-sqlite-db\n",
-    );
+    await Bun.write(join(worktreeDir, "data.db"), "needle-in-sqlite-db\n");
     await Bun.write(
       join(worktreeDir, "huge.txt"),
       "x".repeat(2 * 1024 * 1024 + 128),

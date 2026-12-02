@@ -86,7 +86,13 @@ describe("SessionMapper and SQLite persistence round-trip", () => {
       strategy: "single-worker",
       status: "completed",
       plan_json: "{malformed-json",
-      result_json: JSON.stringify({ success: true }),
+      result_json: JSON.stringify({
+        sessionId: "s-1",
+        strategy: "single-worker",
+        success: true,
+        results: {},
+        durationMs: 420,
+      }),
       error_message: null,
       duration_ms: 420,
       created_at: 1000,
@@ -95,7 +101,13 @@ describe("SessionMapper and SQLite persistence round-trip", () => {
 
     expect(mapped.userGoal).toBe("Explain repo");
     expect(mapped.plan).toBeNull();
-    expect(mapped.result).toEqual({ success: true });
+    expect(mapped.result).toEqual({
+      sessionId: "s-1",
+      strategy: "single-worker",
+      success: true,
+      results: {},
+      durationMs: 420,
+    });
     expect(mapped.durationMs).toBe(420);
   });
 
