@@ -1,5 +1,6 @@
 export type SessionErrorCode =
   | "SESSION_NOT_FOUND"
+  | "SESSION_RUNNING"
   | "NOT_AWAITING_APPROVAL"
   | "APPROVAL_CONFLICT";
 

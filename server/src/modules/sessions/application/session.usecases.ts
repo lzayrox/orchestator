@@ -5,7 +5,7 @@ import type {
   SessionDiff,
 } from "@orchestrator/shared";
 import { SessionDomainError } from "../domain/session.errors";
-import type { SessionRepository } from "../session.port";
+import type { SessionRepository } from "../domain/session.repository";
 
 export interface SessionApprovalPort {
   getDiff(session: Session): Promise<SessionDiff>;

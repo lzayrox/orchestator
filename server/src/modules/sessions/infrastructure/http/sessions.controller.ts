@@ -1,64 +1,55 @@
-import { Hono } from "hono";
-import { mapDomainErrorToHttp } from "../../../../shared/http/http-error.mapper";
+import type { Context } from "hono";
+import {
+  Controller,
+  Delete,
+  Get,
+  Post,
+  ValidateQuery,
+} from "../../../../shared/http/controller.decorators";
 import type { SessionUseCases } from "../../application/session.usecases";
+import {
+  ListSessionsQuerySchema,
+  type ListSessionsQueryDto,
+} from "./sessions.dto";
 
-export function createSessionsController(useCases: SessionUseCases): Hono {
-  const router = new Hono();
+@Controller("/sessions")
+export class SessionsController {
+  constructor(private readonly useCases: SessionUseCases) {}
 
-  router.get("/", (c) => {
-    const limit = Number(c.req.query("limit") ?? 50);
-    const offset = Number(c.req.query("offset") ?? 0);
-    return c.json({ sessions: useCases.list(limit, offset) });
-  });
+  @Get("/")
+  @ValidateQuery(ListSessionsQuerySchema)
+  list(c: Context, query: ListSessionsQueryDto) {
+    return c.json({
+      sessions: this.useCases.list(query.limit, query.offset),
+    });
+  }
 
-  router.get("/:id", (c) => {
-    try {
-      return c.json(useCases.getById(c.req.param("id")));
-    } catch (err) {
-      const mapped = mapDomainErrorToHttp(err);
-      return c.json(mapped.body, mapped.status);
-    }
-  });
+  @Get("/:id")
+  getById(c: Context) {
+    return c.json(this.useCases.getById(c.req.param("id") ?? ""));
+  }
 
-  router.get("/:id/diff", async (c) => {
-    try {
-      const diff = await useCases.getDiff(c.req.param("id"));
-      return c.json(diff);
-    } catch (err) {
-      const mapped = mapDomainErrorToHttp(err);
-      return c.json(mapped.body, mapped.status);
-    }
-  });
+  @Get("/:id/diff")
+  async getDiff(c: Context) {
+    const diff = await this.useCases.getDiff(c.req.param("id") ?? "");
+    return c.json(diff);
+  }
 
-  router.post("/:id/approve", async (c) => {
-    try {
-      const result = await useCases.approve(c.req.param("id"));
-      return c.json(result);
-    } catch (err) {
-      const mapped = mapDomainErrorToHttp(err);
-      return c.json(mapped.body, mapped.status);
-    }
-  });
+  @Post("/:id/approve")
+  async approve(c: Context) {
+    const result = await this.useCases.approve(c.req.param("id") ?? "");
+    return c.json(result);
+  }
 
-  router.post("/:id/reject", async (c) => {
-    try {
-      const result = await useCases.reject(c.req.param("id"));
-      return c.json(result);
-    } catch (err) {
-      const mapped = mapDomainErrorToHttp(err);
-      return c.json(mapped.body, mapped.status);
-    }
-  });
+  @Post("/:id/reject")
+  async reject(c: Context) {
+    const result = await this.useCases.reject(c.req.param("id") ?? "");
+    return c.json(result);
+  }
 
-  router.delete("/:id", async (c) => {
-    try {
-      const result = await useCases.delete(c.req.param("id"));
-      return c.json(result);
-    } catch (err) {
-      const mapped = mapDomainErrorToHttp(err);
-      return c.json(mapped.body, mapped.status);
-    }
-  });
-
-  return router;
+  @Delete("/:id")
+  async delete(c: Context) {
+    const result = await this.useCases.delete(c.req.param("id") ?? "");
+    return c.json(result);
+  }
 }

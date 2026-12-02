@@ -20,15 +20,15 @@ import {
   validateRepoPath,
 } from "../config/security";
 import { createOrchestratorModule } from "../modules/orchestrator/orchestrator.module";
-import { OrchestrateTaskUseCase } from "../modules/orchestrator/orchestrate.usecase";
-import type { RouterPort, RunnerPort } from "../modules/orchestrator/orchestrator.ports";
-import { PlanExecutionService } from "../modules/orchestrator/strategies/plan-execution.service";
-import { SingleWorkerStrategy } from "../modules/orchestrator/strategies/single-worker.strategy";
+import { OrchestrateTaskUseCase } from "../modules/orchestrator/application/orchestrate.usecase";
+import type { RouterPort, RunnerPort } from "../modules/orchestrator/application/orchestrator.ports";
+import { PlanExecutionService } from "../modules/orchestrator/application/strategies/plan-execution.service";
+import { SingleWorkerStrategy } from "../modules/orchestrator/application/strategies/single-worker.strategy";
 import { CliWorkerAdapter } from "../modules/providers/adapters/cli.adapter";
 import { registry } from "../modules/providers/registry";
-import type { WorkerAgent } from "../modules/providers/types";
-import type { SessionRepository } from "../modules/sessions/session.port";
-import { DagRunner } from "../modules/worker/runner";
+import type { WorkerAgent } from "../modules/providers/domain/types";
+import type { SessionRepository } from "../modules/sessions/domain/session.repository";
+import { DagRunner } from "../modules/worker/application/dag-runner.usecase";
 
 const orchestrateRoutes = createOrchestratorModule().routes;
 

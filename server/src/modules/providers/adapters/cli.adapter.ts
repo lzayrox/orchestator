@@ -2,7 +2,8 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import type { OrchestratorAgent, WorkerAgent } from "../types";
+import type { CliFlagsConfig } from "../../../config/models";
+import type { OrchestratorAgent, WorkerAgent } from "../domain/types";
 import { startTimer } from "../../../utils/timer";
 import type {
   ProgressCallback,
@@ -23,6 +24,7 @@ export interface CliBuildArgsInput {
   worktreePath: string;
   model?: string;
   mode?: TaskMode;
+  flags?: string[];
 }
 
 export interface CliBuildStructuredArgsInput {
@@ -30,6 +32,7 @@ export interface CliBuildStructuredArgsInput {
   model?: string;
   schemaPath: string;
   outputPath: string;
+  flags?: string[];
 }
 
 export interface CliAdapterConfig {
@@ -39,12 +42,33 @@ export interface CliAdapterConfig {
   binary: string;
   buildArgs: (input: CliBuildArgsInput) => string[];
   buildStructuredArgs?: (input: CliBuildStructuredArgsInput) => string[];
+  flags?: CliFlagsConfig;
   promptViaStdin?: boolean;
   parseStructuredOutput?: (raw: string) => unknown;
   extractUsage?: (stdout: string, stderr: string) => TokenUsage | undefined;
   discoverModels?: () => Promise<string[]>;
   healthCheck?: () => Promise<boolean>;
   capabilities: ProviderCapabilities;
+}
+
+export function selectCliFlagsForWork(
+  flags: CliFlagsConfig | undefined,
+  mode?: TaskMode,
+): string[] {
+  if (!flags) return [];
+  const modeFlags = mode === "read-only" ? flags.readOnly : flags.write;
+  return [
+    ...(flags.common ?? []),
+    ...(flags.work ?? []),
+    ...(modeFlags ?? []),
+  ];
+}
+
+export function selectCliFlagsForStructured(
+  flags: CliFlagsConfig | undefined,
+): string[] {
+  if (!flags) return [];
+  return [...(flags.common ?? []), ...(flags.structured ?? [])];
 }
 
 const STRUCTURED_TIMEOUT_MS = 120_000;
@@ -159,6 +183,7 @@ export class CliWorkerAdapter
   readonly generateStructured?: OrchestratorAgent["generateStructured"];
   private readonly binary: string;
   private readonly buildArgs: CliAdapterConfig["buildArgs"];
+  private readonly flags?: CliFlagsConfig;
   private readonly promptViaStdin: boolean;
   private readonly extractUsage?: CliAdapterConfig["extractUsage"];
   private readonly discoverModels?: () => Promise<string[]>;
@@ -170,6 +195,7 @@ export class CliWorkerAdapter
     this.model = config.model;
     this.binary = config.binary;
     this.buildArgs = config.buildArgs;
+    this.flags = config.flags;
     this.promptViaStdin = config.promptViaStdin ?? false;
     this.extractUsage = config.extractUsage;
     this.discoverModels = config.discoverModels;
@@ -203,9 +229,11 @@ export class CliWorkerAdapter
           model: cliModel,
           schemaPath,
           outputPath,
+          flags: selectCliFlagsForStructured(this.flags),
         });
 
         const proc = Bun.spawn([this.binary, ...args], {
+          cwd: tmpdir(),
           stdin: this.promptViaStdin ? new Response(prompt) : "ignore",
           stdout: "pipe",
           stderr: "pipe",
@@ -368,6 +396,7 @@ export class CliWorkerAdapter
       worktreePath: input.worktreePath,
       model: cliModel,
       mode: input.mode,
+      flags: selectCliFlagsForWork(this.flags, input.mode),
     });
 
     const proc = Bun.spawn([this.binary, ...args], {

@@ -1,6 +1,14 @@
 import OpenAI from "openai";
 import type { ProviderCapabilities, TokenUsage } from "@orchestrator/shared";
-import type { UnifiedAgentProvider } from "./types";
+import {
+  resolveApiParams,
+  resolveCliFlags,
+  type ApiRequestParams,
+  type CliFlagsConfig,
+  type CliProfilePreset,
+  type OpenAIProfilePreset,
+} from "../../config/models";
+import type { UnifiedAgentProvider } from "./domain/types";
 import { OpenAICompatibleAdapter } from "./adapters/openai.adapter";
 import {
   CliWorkerAdapter,
@@ -11,7 +19,10 @@ import {
 export interface ModelProfile {
   model: string;
   id?: string;
+  profile?: string;
   capabilities?: Partial<ProviderCapabilities>;
+  flags?: CliFlagsConfig;
+  apiParams?: ApiRequestParams;
 }
 
 export interface ProviderGroup {
@@ -28,6 +39,8 @@ export interface OpenAIGroupConfig {
   baseUrl: string;
   apiKey: string;
   defaultCapabilities: ProviderCapabilities;
+  defaultApiParams?: ApiRequestParams;
+  profiles?: Record<string, OpenAIProfilePreset>;
 }
 
 export interface CliGroupConfig {
@@ -40,24 +53,30 @@ export interface CliGroupConfig {
   extractUsage?: (stdout: string, stderr: string) => TokenUsage | undefined;
   discoverModels?: () => Promise<string[]>;
   defaultCapabilities: ProviderCapabilities;
+  defaultFlags?: CliFlagsConfig;
+  profiles?: Record<string, CliProfilePreset>;
 }
 
 function buildProviderId(groupId: string, profile: ModelProfile): string {
   return profile.id ?? `${groupId}:${profile.model}`;
 }
 
-function mergeCapabilities(
+export function mergeCapabilities(
   defaults: ProviderCapabilities,
-  overrides?: Partial<ProviderCapabilities>,
+  ...layers: Array<Partial<ProviderCapabilities> | undefined>
 ): ProviderCapabilities {
-  if (!overrides) return { ...defaults };
-  const definedOverrides = Object.fromEntries(
-    Object.entries(overrides).filter(([, value]) => value !== undefined),
-  ) as Partial<ProviderCapabilities>;
-  return {
-    ...defaults,
-    ...definedOverrides,
-  };
+  let merged: ProviderCapabilities = { ...defaults };
+  for (const overrides of layers) {
+    if (!overrides) continue;
+    const definedOverrides = Object.fromEntries(
+      Object.entries(overrides).filter(([, value]) => value !== undefined),
+    ) as Partial<ProviderCapabilities>;
+    merged = {
+      ...merged,
+      ...definedOverrides,
+    };
+  }
+  return merged;
 }
 
 export function createOpenAIGroup(config: OpenAIGroupConfig): ProviderGroup {
@@ -91,6 +110,9 @@ export function createOpenAIGroup(config: OpenAIGroupConfig): ProviderGroup {
     healthCheck,
     discoverModels,
     createProvider(profile: ModelProfile): UnifiedAgentProvider {
+      const preset = profile.profile
+        ? config.profiles?.[profile.profile]
+        : undefined;
       return new OpenAICompatibleAdapter({
         id: buildProviderId(config.id, profile),
         group: config.id,
@@ -99,7 +121,13 @@ export function createOpenAIGroup(config: OpenAIGroupConfig): ProviderGroup {
         healthCheck,
         capabilities: mergeCapabilities(
           config.defaultCapabilities,
+          preset?.capabilities,
           profile.capabilities,
+        ),
+        apiParams: resolveApiParams(
+          config.defaultApiParams,
+          preset?.apiParams,
+          profile.apiParams,
         ),
       });
     },
@@ -126,6 +154,9 @@ export function createCliGroup(config: CliGroupConfig): ProviderGroup {
     healthCheck,
     discoverModels,
     createProvider(profile: ModelProfile): UnifiedAgentProvider {
+      const preset = profile.profile
+        ? config.profiles?.[profile.profile]
+        : undefined;
       return new CliWorkerAdapter({
         id: buildProviderId(config.id, profile),
         group: config.id,
@@ -133,6 +164,11 @@ export function createCliGroup(config: CliGroupConfig): ProviderGroup {
         binary: config.binary,
         buildArgs: config.buildArgs,
         buildStructuredArgs: config.buildStructuredArgs,
+        flags: resolveCliFlags(
+          config.defaultFlags,
+          preset?.flags,
+          profile.flags,
+        ),
         promptViaStdin: config.promptViaStdin,
         parseStructuredOutput: config.parseStructuredOutput,
         extractUsage: config.extractUsage,
@@ -140,6 +176,7 @@ export function createCliGroup(config: CliGroupConfig): ProviderGroup {
         healthCheck,
         capabilities: mergeCapabilities(
           config.defaultCapabilities,
+          preset?.capabilities,
           profile.capabilities,
         ),
       });

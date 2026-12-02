@@ -3,9 +3,9 @@ import { createOrchestratorModule } from "../modules/orchestrator/orchestrator.m
 import { createCliGroup } from "../modules/providers/group";
 import { createProvidersModule } from "../modules/providers/providers.module";
 import { ProviderRegistry } from "../modules/providers/registry";
-import { SessionMapper } from "../modules/sessions/session.mapper";
+import { SessionMapper } from "../modules/sessions/infrastructure/persistence/session.mapper";
 import { createSessionsModule } from "../modules/sessions/sessions.module";
-import { sessionsRepo } from "../modules/sessions/sqlite-session.repository";
+import { sessionsRepo } from "../modules/sessions/infrastructure/persistence/sqlite-session.repository";
 import {
   parseAgyUsage,
   parseCodexUsage,

@@ -1,16 +1,17 @@
+import { buildControllerRouter } from "../../shared/http/controller.decorators";
 import {
   approveSessionChanges,
   cleanupSessionApproval,
   getSessionDiff,
   rejectSessionChanges,
-} from "../worker/session-approval.service";
+} from "../worker/infrastructure/session-approval.service";
 import {
   SessionUseCases,
   type SessionApprovalPort,
 } from "./application/session.usecases";
-import { createSessionsController } from "./infrastructure/http/sessions.controller";
-import type { SessionRepository } from "./session.port";
-import { sessionsRepo } from "./sqlite-session.repository";
+import { SessionsController } from "./infrastructure/http/sessions.controller";
+import type { SessionRepository } from "./domain/session.repository";
+import { sessionsRepo } from "./infrastructure/persistence/sqlite-session.repository";
 
 const defaultApprovalPort: SessionApprovalPort = {
   getDiff: getSessionDiff,
@@ -29,7 +30,8 @@ export function createSessionsModule(deps: SessionsModuleDeps = {}) {
     sessions: deps.sessions ?? sessionsRepo,
     approval: deps.approval ?? defaultApprovalPort,
   });
-  const routes = createSessionsController(useCases);
+  const controller = new SessionsController(useCases);
+  const routes = buildControllerRouter(controller);
 
-  return { routes, useCases };
+  return { controller, routes, useCases };
 }

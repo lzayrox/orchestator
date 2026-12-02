@@ -1,10 +1,14 @@
-import type { ProviderCapabilities } from "@orchestrator/shared";
 import { appConfig } from "../../config/models";
+import type {
+  ProviderEntrySummary,
+  ProviderGroupSummary,
+  ProviderRegistryPort,
+} from "./domain/provider-registry.port";
 import type {
   OrchestratorAgent,
   UnifiedAgentProvider,
   WorkerAgent,
-} from "./types";
+} from "./domain/types";
 import {
   createCliGroup,
   createOpenAIGroup,
@@ -14,24 +18,9 @@ import {
 import { discoverCodexModels } from "./discovery/codex-discovery";
 import { parseAgyUsage, parseCodexUsage } from "../../utils/token-usage";
 
-export interface ProviderEntrySummary {
-  id: string;
-  group: string;
-  model: string;
-  kind: "api" | "cli";
-  capabilities: ProviderCapabilities;
-  available: boolean;
-}
+export type { ProviderEntrySummary, ProviderGroupSummary };
 
-export interface ProviderGroupSummary {
-  id: string;
-  kind: "api" | "cli";
-  available: boolean;
-  registeredModels: string[];
-  discoveredModels: string[];
-}
-
-export class ProviderRegistry {
+export class ProviderRegistry implements ProviderRegistryPort {
   private readonly groups = new Map<string, ProviderGroup>();
   private readonly providers = new Map<string, UnifiedAgentProvider>();
 
@@ -172,13 +161,15 @@ const oduGroup = createOpenAIGroup({
   baseUrl: appConfig.providers.odu.baseUrl,
   apiKey: process.env.ODU_LLM_API_KEY ?? "",
   defaultCapabilities: appConfig.providers.odu.defaultCapabilities,
+  defaultApiParams: appConfig.providers.odu.defaultApiParams,
+  profiles: appConfig.providers.odu.profiles,
 });
 
 const codexGroup = createCliGroup({
   id: "codex",
   binary: "codex",
   promptViaStdin: true,
-  buildArgs: ({ worktreePath, model, mode }) => [
+  buildArgs: ({ worktreePath, model, mode, flags = [] }) => [
     ...(model ? ["-m", model] : []),
     "-C",
     worktreePath,
@@ -187,21 +178,13 @@ const codexGroup = createCliGroup({
     "-a",
     "never",
     "exec",
-    "--ephemeral",
-    "--skip-git-repo-check",
-    "--color",
-    "never",
+    ...flags,
     "-",
   ],
-  buildStructuredArgs: ({ model, schemaPath, outputPath }) => [
+  buildStructuredArgs: ({ model, schemaPath, outputPath, flags = [] }) => [
     "exec",
     ...(model ? ["-m", model] : []),
-    "-s",
-    "read-only",
-    "--ephemeral",
-    "--skip-git-repo-check",
-    "--color",
-    "never",
+    ...flags,
     "--output-schema",
     schemaPath,
     "-o",
@@ -211,6 +194,8 @@ const codexGroup = createCliGroup({
   extractUsage: (stdout, stderr) => parseCodexUsage(`${stdout}\n${stderr}`),
   discoverModels: discoverCodexModels,
   defaultCapabilities: appConfig.providers.codex.defaultCapabilities,
+  defaultFlags: appConfig.providers.codex.defaultFlags,
+  profiles: appConfig.providers.codex.profiles,
 });
 
 function extractAgyEnvelopePayload(envelope: {
@@ -276,17 +261,15 @@ function parseAgyStructuredOutput(raw: string): unknown {
 const agyGroup = createCliGroup({
   id: "agy",
   binary: "agy",
-  buildArgs: ({ prompt, model }) => [
+  buildArgs: ({ prompt, model, flags = [] }) => [
     ...(model ? ["--model", model] : []),
-    "--dangerously-skip-permissions",
+    ...flags,
     "-p",
     prompt,
   ],
-  buildStructuredArgs: ({ prompt, model, schemaPath }) => [
+  buildStructuredArgs: ({ prompt, model, schemaPath, flags = [] }) => [
     ...(model ? ["--model", model] : []),
-    "--mode",
-    "plan",
-    "--dangerously-skip-permissions",
+    ...flags,
     "--json-schema",
     schemaPath,
     "--output-format",
@@ -298,6 +281,8 @@ const agyGroup = createCliGroup({
   extractUsage: (stdout) => parseAgyUsage(stdout),
   discoverModels: () => runModelDiscoveryCmd(["agy", "models"]),
   defaultCapabilities: appConfig.providers.agy.defaultCapabilities,
+  defaultFlags: appConfig.providers.agy.defaultFlags,
+  profiles: appConfig.providers.agy.profiles,
 });
 
 export const registry = new ProviderRegistry()

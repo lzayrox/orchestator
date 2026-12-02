@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type OpenAI from "openai";
 import { OpenAICompatibleAdapter } from "./openai.adapter";
-import { RouteDecisionSchema } from "../../router/router";
+import { RouteDecisionSchema } from "../../router/domain/routing-policy";
 
 interface StubCompletionResponse {
   choices: Array<{

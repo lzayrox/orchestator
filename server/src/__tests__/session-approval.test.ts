@@ -9,21 +9,21 @@ import type {
   OrchestrateEventSink,
   SessionDiff,
 } from "@orchestrator/shared";
-import { OrchestrateTaskUseCase } from "../modules/orchestrator/orchestrate.usecase";
+import { OrchestrateTaskUseCase } from "../modules/orchestrator/application/orchestrate.usecase";
 import type {
   PlannerPort,
   RouterPort,
-} from "../modules/orchestrator/orchestrator.ports";
-import { FullDagStrategy } from "../modules/orchestrator/strategies/full-dag.strategy";
-import { PlanExecutionService } from "../modules/orchestrator/strategies/plan-execution.service";
-import { SingleWorkerStrategy } from "../modules/orchestrator/strategies/single-worker.strategy";
+} from "../modules/orchestrator/application/orchestrator.ports";
+import { FullDagStrategy } from "../modules/orchestrator/application/strategies/full-dag.strategy";
+import { PlanExecutionService } from "../modules/orchestrator/application/strategies/plan-execution.service";
+import { SingleWorkerStrategy } from "../modules/orchestrator/application/strategies/single-worker.strategy";
 import { registry } from "../modules/providers/registry";
-import type { WorkerAgent } from "../modules/providers/types";
+import type { WorkerAgent } from "../modules/providers/domain/types";
 import { createSessionsModule } from "../modules/sessions/sessions.module";
-import { sessionsRepo } from "../modules/sessions/sqlite-session.repository";
-import { DagRunner } from "../modules/worker/runner";
-import { sessionStagingAdapter } from "../modules/worker/session-approval.service";
-import { runGit } from "../modules/worker/workspace";
+import { sessionsRepo } from "../modules/sessions/infrastructure/persistence/sqlite-session.repository";
+import { DagRunner } from "../modules/worker/application/dag-runner.usecase";
+import { sessionStagingAdapter } from "../modules/worker/infrastructure/session-approval.service";
+import { runGit } from "../modules/worker/infrastructure/workspace";
 
 const sessionsRoutes = createSessionsModule().routes;
 

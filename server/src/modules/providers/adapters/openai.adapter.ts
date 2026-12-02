@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import { z } from "zod";
-import type { OrchestratorAgent, WorkerAgent } from "../types";
+import type { ApiRequestParams } from "../../../config/models";
+import type { OrchestratorAgent, WorkerAgent } from "../domain/types";
 import { loadPrompt } from "../../../prompts/loader";
 import { startTimer } from "../../../utils/timer";
 import { sumTokenUsage } from "../../../utils/token-usage";
@@ -29,6 +30,7 @@ export interface OpenAIAdapterConfig {
   group: string;
   model: string;
   capabilities: ProviderCapabilities;
+  apiParams?: ApiRequestParams;
   client?: OpenAI;
   baseUrl?: string;
   apiKey?: string;
@@ -166,10 +168,12 @@ export class OpenAICompatibleAdapter implements OrchestratorAgent, WorkerAgent {
   readonly group: string;
   readonly model: string;
   readonly capabilities: ProviderCapabilities;
+  private readonly apiParams?: ApiRequestParams;
   private readonly client: OpenAI;
   private readonly healthCheckFn?: () => Promise<boolean>;
   private readonly tools: WorktreeToolRegistry;
   private readonly openAITools: OpenAI.Chat.Completions.ChatCompletionTool[];
+  private readonly writeNoCommandOpenAITools: OpenAI.Chat.Completions.ChatCompletionTool[];
   private readonly readOnlyOpenAITools: OpenAI.Chat.Completions.ChatCompletionTool[];
 
   constructor(config: OpenAIAdapterConfig) {
@@ -177,12 +181,16 @@ export class OpenAICompatibleAdapter implements OrchestratorAgent, WorkerAgent {
     this.group = config.group;
     this.model = config.model;
     this.capabilities = config.capabilities;
+    this.apiParams = config.apiParams;
     this.healthCheckFn = config.healthCheck;
     this.tools = config.tools ?? defaultWorktreeTools;
     const allToolDefs = this.tools.list();
     this.openAITools = toOpenAITools(allToolDefs);
+    this.writeNoCommandOpenAITools = toOpenAITools(
+      allToolDefs.filter((tool) => tool.name !== "run_command"),
+    );
     this.readOnlyOpenAITools = toOpenAITools(
-      allToolDefs.filter((tool) => tool.name !== "edit_files"),
+      allToolDefs.filter((tool) => tool.readOnly),
     );
     this.client =
       config.client ??
@@ -206,6 +214,23 @@ export class OpenAICompatibleAdapter implements OrchestratorAgent, WorkerAgent {
 
   async listModels(): Promise<string[]> {
     return [this.model];
+  }
+
+  private buildCompletionParams(defaultTemperature?: number): {
+    temperature?: number;
+    max_tokens?: number;
+    reasoning_effort?: "low" | "medium" | "high";
+  } {
+    const temperature = this.apiParams?.temperature ?? defaultTemperature;
+    return {
+      ...(temperature !== undefined ? { temperature } : {}),
+      ...(this.apiParams?.maxTokens !== undefined
+        ? { max_tokens: this.apiParams.maxTokens }
+        : {}),
+      ...(this.apiParams?.reasoningEffort !== undefined
+        ? { reasoning_effort: this.apiParams.reasoningEffort }
+        : {}),
+    };
   }
 
   async generateStructured<T extends z.ZodType>(params: {
@@ -244,7 +269,7 @@ export class OpenAICompatibleAdapter implements OrchestratorAgent, WorkerAgent {
       const response = await this.client.chat.completions.create(
         {
           model: this.model,
-          temperature: 0,
+          ...this.buildCompletionParams(0),
           response_format: { type: "json_object" },
           messages,
         },
@@ -330,11 +355,14 @@ export class OpenAICompatibleAdapter implements OrchestratorAgent, WorkerAgent {
     const isReadOnly = input.mode === "read-only";
     const isSynthesis = input.taskKind === "synthesis";
     const maxSteps = isSynthesis ? 1 : (input.maxToolSteps ?? MAX_TOOL_STEPS);
+    const commandsDisabled = input.allowCommands === false;
     const activeTools = isSynthesis
       ? undefined
       : isReadOnly
         ? this.readOnlyOpenAITools
-        : this.openAITools;
+        : commandsDisabled
+          ? this.writeNoCommandOpenAITools
+          : this.openAITools;
     const filesLabel = isReadOnly ? "Files to inspect" : "Target files";
     const modeHeader = isReadOnly
       ? "Mode: read-only (do not create, edit, or delete files)."
@@ -423,6 +451,7 @@ export class OpenAICompatibleAdapter implements OrchestratorAgent, WorkerAgent {
         const res = await this.client.chat.completions.create(
           {
             model: resolvedModel,
+            ...this.buildCompletionParams(),
             messages,
             ...(toolsForStep ? { tools: toolsForStep } : {}),
           },
@@ -462,10 +491,29 @@ export class OpenAICompatibleAdapter implements OrchestratorAgent, WorkerAgent {
             };
           }
           if (call.type !== "function") continue;
-          const args = JSON.parse(call.function.arguments || "{}") as Record<
-            string,
-            unknown
-          >;
+          let args: Record<string, unknown>;
+          try {
+            const parsed = JSON.parse(call.function.arguments || "{}") as unknown;
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+              throw new Error("Tool arguments must be a JSON object.");
+            }
+            args = parsed as Record<string, unknown>;
+          } catch (parseErr) {
+            const reason =
+              parseErr instanceof Error ? parseErr.message : String(parseErr);
+            emitStructuredProgress(
+              onProgress,
+              "warn",
+              `malformed tool arguments for ${call.function.name}: ${reason}`,
+              this.id,
+            );
+            messages.push({
+              role: "tool",
+              tool_call_id: call.id,
+              content: `Error: Invalid JSON arguments for tool "${call.function.name}" (${reason}). Retry with a valid tool name and valid JSON object arguments.`,
+            });
+            continue;
+          }
           emitStructuredProgress(
             onProgress,
             "tool",
@@ -483,8 +531,11 @@ export class OpenAICompatibleAdapter implements OrchestratorAgent, WorkerAgent {
                   : null
               : null;
 
-          if (isReadOnly && call.function.name === "edit_files") {
-            output = "Tool edit_files is disabled in read-only mode.";
+          if (isReadOnly && !this.tools.isReadOnly(call.function.name)) {
+            output = `Tool ${call.function.name} is disabled in read-only mode.`;
+          } else if (commandsDisabled && call.function.name === "run_command") {
+            output =
+              "Tool run_command is disabled during standard DAG implementation; automated verification runs after all subtasks complete.";
           } else if (requestedReadPaths) {
             const startLine =
               typeof args.startLine === "number" && args.startLine >= 1
@@ -553,6 +604,7 @@ export class OpenAICompatibleAdapter implements OrchestratorAgent, WorkerAgent {
                 input.worktreePath,
                 call.function.name,
                 { ...args, paths: pathsToRead },
+                controller.signal,
               );
               output =
                 notes.length > 0 ? `${notes.join("\n")}\n\n${fetched}` : fetched;
@@ -562,6 +614,7 @@ export class OpenAICompatibleAdapter implements OrchestratorAgent, WorkerAgent {
               input.worktreePath,
               call.function.name,
               args,
+              controller.signal,
             );
             if (
               call.function.name === "edit_files" &&
@@ -601,6 +654,7 @@ export class OpenAICompatibleAdapter implements OrchestratorAgent, WorkerAgent {
         const finalRes = await this.client.chat.completions.create(
           {
             model: resolvedModel,
+            ...this.buildCompletionParams(),
             messages,
           },
           { signal: controller.signal },
