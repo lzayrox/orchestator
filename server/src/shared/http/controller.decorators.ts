@@ -26,8 +26,8 @@ export interface RouteDefinition {
 }
 
 interface ValidationMetadata {
-  source: "body" | "query";
-  schema: z.ZodType;
+  body?: z.ZodType;
+  query?: z.ZodType;
 }
 
 type Constructor = abstract new (...args: never[]) => object;
@@ -71,14 +71,19 @@ function registerRoute(ctor: Function, route: RouteDefinition): void {
 function registerValidation(
   ctor: Function,
   handlerName: string | symbol,
-  validation: ValidationMetadata,
+  source: "body" | "query",
+  schema: z.ZodType,
 ): void {
   let validations = controllerValidationRegistry.get(ctor);
   if (!validations) {
     validations = new Map<string | symbol, ValidationMetadata>();
     controllerValidationRegistry.set(ctor, validations);
   }
-  validations.set(handlerName, validation);
+  const existing = validations.get(handlerName) ?? {};
+  validations.set(handlerName, {
+    ...existing,
+    [source]: schema,
+  });
 }
 
 function createRouteDecorator(method: HttpMethod) {
@@ -112,18 +117,23 @@ function createRouteDecorator(method: HttpMethod) {
 
 function createValidationDecorator(source: "body" | "query") {
   return <TSchema extends z.ZodType>(schema: TSchema) => {
-    return function <
-      TThis extends object,
-      TMethod extends ValidatedRouteHandler<z.output<TSchema>>,
-    >(
-      _value: TMethod,
-      context: ClassMethodDecoratorContext<TThis, TMethod>,
+    return function <TThis extends object, TPayload = z.output<TSchema>>(
+      _value: (
+        this: TThis,
+        c: Context,
+        payload: TPayload,
+      ) => Response | Promise<Response>,
+      context: ClassMethodDecoratorContext<
+        TThis,
+        (
+          this: TThis,
+          c: Context,
+          payload: TPayload,
+        ) => Response | Promise<Response>
+      >,
     ): void {
       context.addInitializer(function () {
-        registerValidation(this.constructor, context.name, {
-          source,
-          schema,
-        });
+        registerValidation(this.constructor, context.name, source, schema);
       });
     };
   };
@@ -236,7 +246,8 @@ export function buildControllerRouter(controller: object): Hono {
           return await boundHandler.call(controller, c);
         }
 
-        if (validation.source === "body") {
+        let validatedBody: unknown;
+        if (validation.body) {
           let raw: unknown;
           try {
             raw = await c.req.json();
@@ -244,20 +255,34 @@ export function buildControllerRouter(controller: object): Hono {
             return c.json({ error: "Invalid JSON body" }, 400);
           }
 
-          const parsed = validation.schema.safeParse(raw);
-          if (!parsed.success) {
-            return c.json({ error: z.treeifyError(parsed.error) }, 400);
+          const parsedBody = validation.body.safeParse(raw);
+          if (!parsedBody.success) {
+            return c.json({ error: z.treeifyError(parsedBody.error) }, 400);
           }
-
-          return await boundHandler.call(controller, c, parsed.data);
+          validatedBody = parsedBody.data;
         }
 
-        const parsed = validation.schema.safeParse(c.req.query());
-        if (!parsed.success) {
-          return c.json({ error: z.treeifyError(parsed.error) }, 400);
+        let validatedQuery: unknown;
+        if (validation.query) {
+          const parsedQuery = validation.query.safeParse(c.req.query());
+          if (!parsedQuery.success) {
+            return c.json({ error: z.treeifyError(parsedQuery.error) }, 400);
+          }
+          validatedQuery = parsedQuery.data;
         }
 
-        return await boundHandler.call(controller, c, parsed.data);
+        if (validation.body && validation.query) {
+          return await boundHandler.call(controller, c, {
+            body: validatedBody,
+            query: validatedQuery,
+          });
+        }
+
+        return await boundHandler.call(
+          controller,
+          c,
+          validation.body ? validatedBody : validatedQuery,
+        );
       } catch (err) {
         const mapped = mapDomainErrorToHttp(err);
         return c.json(mapped.body, mapped.status);

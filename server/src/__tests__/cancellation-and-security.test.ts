@@ -28,7 +28,7 @@ import { CliWorkerAdapter } from "../modules/providers/adapters/cli.adapter";
 import { registry } from "../modules/providers/registry";
 import type { WorkerAgent } from "../modules/providers/domain/types";
 import type { SessionRepository } from "../modules/sessions/domain/session.repository";
-import { DagRunner } from "../modules/worker/application/dag-runner.usecase";
+import { createWorkerModule } from "../modules/worker/worker.module";
 
 const orchestrateRoutes = createOrchestratorModule().routes;
 
@@ -247,7 +247,7 @@ describe("End-to-end AbortSignal cancellation", () => {
       ],
     };
 
-    const runner = new DagRunner();
+    const runner = createWorkerModule().runner;
     const res = await runner.runPlan(plan, repoDir, {
       isolateWithoutGit: true,
       signal: controller.signal,
@@ -309,7 +309,11 @@ describe("End-to-end AbortSignal cancellation", () => {
       controller.signal,
     );
 
-    expect(events).toEqual(["session", "route", "plan", "error"]);
+    expect(events[0]).toBe("session");
+    expect(events[events.length - 1]).toBe("error");
+    expect(events).not.toContain("done");
+    expect(events).toContain("node:start");
+    expect(events).toContain("node:complete");
     const saved = sessions.getSession(sessionId);
     expect(saved?.session.status).toBe("failed");
     expect(saved?.session.errorMessage).toBe("Execution aborted by client.");

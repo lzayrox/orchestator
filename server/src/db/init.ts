@@ -13,11 +13,16 @@ db.run("PRAGMA busy_timeout = 5000;");
 
 runMigrations(db);
 
-db.run(
-  "UPDATE sessions SET status = 'failed', error_message = COALESCE(error_message, 'Interrupted by server restart.'), updated_at = unixepoch() WHERE status = 'running';",
-);
-db.run(
-  "UPDATE session_turns SET status = 'failed', error_message = COALESCE(error_message, 'Interrupted by server restart.'), updated_at = unixepoch() WHERE status = 'running';",
-);
+export function recoverInterruptedSessions(database: Database = db): void {
+  database.run(
+    "UPDATE sessions SET status = 'failed', error_message = COALESCE(error_message, 'Interrupted by server restart.'), updated_at = unixepoch() WHERE status = 'running';",
+  );
+  database.run(
+    "UPDATE session_turns SET status = 'failed', error_message = COALESCE(error_message, 'Interrupted by server restart.'), updated_at = unixepoch() WHERE status = 'running';",
+  );
+  database.run(
+    "UPDATE execution_nodes SET status = 'failed', error = COALESCE(error, 'Interrupted by server restart.'), updated_at = unixepoch() WHERE status = 'running';",
+  );
+}
 
 export default db;

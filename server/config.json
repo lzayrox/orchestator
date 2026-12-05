@@ -32,6 +32,10 @@
             "canWork": true,
             "roles": ["audit", "reasoning", "synthesis"],
             "strengthTier": "strong"
+          },
+          "apiParams": {
+            "temperature": 0.1,
+            "reasoningEffort": "low"
           }
         },
         "coder": {
@@ -39,6 +43,9 @@
             "canWork": true,
             "roles": ["code"],
             "strengthTier": "fast"
+          },
+          "apiParams": {
+            "temperature": 0.1
           }
         },
         "balanced": {
@@ -62,31 +69,41 @@
           "model": "gpt-oss-120b",
           "profile": "reasoning",
           "capabilities": {
-            "maxConcurrency": 3
+            "maxConcurrency": 4,
+            "roles": ["code", "audit", "reasoning", "synthesis"],
+            "priority": 10
           }
         },
         {
           "model": "qwen3-coder-next",
           "profile": "coder",
           "capabilities": {
+            "canWork": false,
             "maxConcurrency": 4
           }
         },
         {
           "model": "gpt-oss-20b",
           "profile": "balanced",
+          "apiParams": {
+            "temperature": 0.1,
+            "reasoningEffort": "low"
+          },
           "capabilities": {
             "maxConcurrency": 4,
-            "roles": ["code", "audit", "reasoning", "synthesis"]
+            "roles": ["code"]
           }
         },
         {
           "model": "gemma-4-31b",
           "profile": "balanced",
+          "apiParams": {
+            "maxTokens": 4096
+          },
           "capabilities": {
             "supportsVision": true,
-            "maxConcurrency": 2,
-            "roles": ["audit", "synthesis", "vision"]
+            "maxConcurrency": 1,
+            "roles": ["vision"]
           }
         }
       ]

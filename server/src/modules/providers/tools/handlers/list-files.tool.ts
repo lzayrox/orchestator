@@ -1,7 +1,7 @@
 import { relative, resolve } from "node:path";
 import { z } from "zod";
 import { resolveSafePath } from "../safe-path";
-import { defineWorktreeTool } from "../tool.port";
+import { WorktreeToolBase } from "../tool.port";
 import {
   WORKTREE_LIMITS,
   isIgnoredRepoFile,
@@ -26,14 +26,22 @@ function resolveScanPattern(glob?: string): string {
   return trimmed.includes("/") ? trimmed : `**/${trimmed}`;
 }
 
-export const listFilesTool = defineWorktreeTool({
-  name: "list_files",
-  description:
-    "List files inside a directory of the worktree (excluding dependencies, .git, build outputs, lockfiles, and databases). Optionally filter with a glob such as '*.{tsx,html,css}'.",
-  inputSchema: ListFilesInputSchema,
-  formatLabel: (args) =>
-    args.glob ? `${args.subpath} (${args.glob})` : args.subpath,
-  async execute(worktreePath, args) {
+export class ListFilesTool extends WorktreeToolBase<
+  typeof ListFilesInputSchema
+> {
+  readonly name = "list_files";
+  readonly description =
+    "List files inside a directory of the worktree (excluding dependencies, .git, build outputs, lockfiles, and databases). Optionally filter with a glob such as '*.{tsx,html,css}'.";
+  readonly inputSchema = ListFilesInputSchema;
+
+  protected formatParsedLabel(args: z.infer<typeof ListFilesInputSchema>): string {
+    return args.glob ? `${args.subpath} (${args.glob})` : args.subpath;
+  }
+
+  protected async run(
+    worktreePath: string,
+    args: z.infer<typeof ListFilesInputSchema>,
+  ): Promise<string> {
     const target = resolveSafePath(worktreePath, args.subpath);
     const glob = new Bun.Glob(resolveScanPattern(args.glob));
     const files: string[] = [];
@@ -58,5 +66,7 @@ export const listFilesTool = defineWorktreeTool({
       WORKTREE_LIMITS.maxToolOutputChars,
       "Pass a narrower subpath.",
     );
-  },
-});
+  }
+}
+
+export const listFilesTool = new ListFilesTool();

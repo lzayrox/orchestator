@@ -12,6 +12,7 @@ import { DirectAnswerStrategy } from "../application/strategies/direct-answer.st
 import { FullDagStrategy } from "../application/strategies/full-dag.strategy";
 import { PlanExecutionService } from "../application/strategies/plan-execution.service";
 import { SingleWorkerStrategy } from "../application/strategies/single-worker.strategy";
+import { LlmSessionTitleGenerator } from "./session-title.adapter";
 
 function resolveDirectAnswerModel(): OrchestratorAgent | undefined {
   const candidate =
@@ -50,6 +51,7 @@ export function createOrchestrateTaskUseCase(
   return new OrchestrateTaskUseCase({
     router,
     sessions,
+    titleGenerator: new LlmSessionTitleGenerator(),
     strategies: [
       new DirectAnswerStrategy({
         sessions,

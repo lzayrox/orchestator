@@ -22,7 +22,14 @@ export function normalizePlanSubtasks(
     const required = requiredRolesForKind(normalizedTask.kind);
     const current = byId.get(normalizedTask.recommendedWorker);
 
-    if (current && workerMatchesRoles(current, required)) {
+    const isReadOnlyKind =
+      normalizedTask.kind === "audit" || normalizedTask.kind === "synthesis";
+
+    if (
+      current &&
+      workerMatchesRoles(current, required) &&
+      (!isReadOnlyKind || current.capabilities.costTier === "free")
+    ) {
       return normalizedTask;
     }
 
@@ -32,6 +39,14 @@ export function normalizePlanSubtasks(
     });
 
     if (!best) return normalizedTask;
+
+    if (
+      current &&
+      workerMatchesRoles(current, required) &&
+      best.capabilities.costTier !== "free"
+    ) {
+      return normalizedTask;
+    }
 
     return {
       ...normalizedTask,

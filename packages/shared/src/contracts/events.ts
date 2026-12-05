@@ -1,3 +1,9 @@
+import type {
+  NodeCompleteEvent,
+  NodeProgressEvent,
+  NodeStartEvent,
+} from "./execution-node";
+import type { ProgressLogEntry } from "./progress-log";
 import type { TokenUsage, WorkerTaskOutput } from "./provider";
 import type { ExecutionPlan } from "./subtask";
 import type { SessionStrategy } from "./session";
@@ -14,6 +20,11 @@ export interface SessionStartedEvent {
   turnId?: string;
   turnIndex?: number;
   timestamp: number;
+}
+
+export interface SessionTitleEvent {
+  sessionId: string;
+  title: string;
 }
 
 export interface RouteEvent {
@@ -47,24 +58,11 @@ export interface TaskStartEvent {
   model: string;
 }
 
-export type LogEntryType =
-  | "think"
-  | "tool"
-  | "info"
-  | "warn"
-  | "error"
-  | "output";
-
-export interface ProgressLogEntry {
-  type: LogEntryType;
-  text: string;
-  timestamp?: number;
-  source?: string;
-}
-
-export function formatProgressLogEntry(entry: ProgressLogEntry): string {
-  return `[${entry.type.toUpperCase()}]: ${entry.text}\n`;
-}
+export type {
+  LogEntryType,
+  ProgressLogEntry,
+} from "./progress-log";
+export { formatProgressLogEntry } from "./progress-log";
 
 export interface TaskProgressEvent {
   taskId: string;
@@ -118,12 +116,10 @@ export interface PingEvent {
 
 export interface OrchestrateEventMap {
   session: SessionStartedEvent;
-  route: RouteEvent;
-  plan: PlanEvent;
-  "task:start": TaskStartEvent;
-  "task:progress": TaskProgressEvent;
-  "task:complete": TaskCompleteEvent;
-  "task:skipped": TaskSkippedEvent;
+  "session:title": SessionTitleEvent;
+  "node:start": NodeStartEvent;
+  "node:progress": NodeProgressEvent;
+  "node:complete": NodeCompleteEvent;
   done: DoneEvent;
   error: ErrorEvent;
   ping: PingEvent;

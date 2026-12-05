@@ -1,6 +1,10 @@
 import type { SessionTurn } from "@orchestrator/shared";
 
-export type ConversationContextStage = "router" | "direct-answer" | "planner";
+export type ConversationContextStage =
+  | "router"
+  | "direct-answer"
+  | "planner"
+  | "single-worker";
 
 interface StageBudget {
   maxTurns: number;
@@ -27,6 +31,12 @@ const STAGE_BUDGETS: Record<ConversationContextStage, StageBudget> = {
     latestTurnChars: 6_000,
     olderTurnChars: 1_500,
     totalChars: 12_000,
+  },
+  "single-worker": {
+    maxTurns: 5,
+    latestTurnChars: 3_500,
+    olderTurnChars: 1_200,
+    totalChars: 8_000,
   },
 };
 

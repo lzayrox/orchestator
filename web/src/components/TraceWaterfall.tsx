@@ -1,5 +1,8 @@
+import { useMemo, useState } from "react";
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   CircleDashed,
   Layers,
   SkipForward,
@@ -7,6 +10,7 @@ import {
 } from "lucide-react";
 import type { SpanKind, SpanStatus, TraceSpan } from "@/types/trace";
 import { formatDuration, formatTokensCompact } from "@/utils/format";
+import { flattenVisibleTree, getChildCountMap } from "@/utils/spans";
 import { Badge, GradientSpinner, Panel } from "./ui";
 import type { BadgeTone } from "./ui";
 
@@ -20,20 +24,24 @@ interface TraceWaterfallProps {
 }
 
 const KIND_TONE: Record<SpanKind, BadgeTone> = {
+  primary: "muted",
   route: "soft",
   plan: "accent",
   "direct-answer": "bright",
   subtask: "strong",
   verify: "warning",
+  repair: "alert",
   synthesis: "success",
 };
 
 const KIND_LABEL: Record<SpanKind, string> = {
+  primary: "run",
   route: "route",
   plan: "plan",
   "direct-answer": "direct-answer",
   subtask: "subtask",
   verify: "verify",
+  repair: "repair",
   synthesis: "synth",
 };
 
@@ -48,6 +56,8 @@ const BAR_COLOR: Record<SpanStatus, string> = {
 };
 
 const KIND_BAR_COMPLETED: Record<SpanKind, string> = {
+  primary:
+    "bg-gradient-to-r from-slate-400 to-indigo-400 shadow-[0_0_8px_oklch(62%_0.14_255/0.35)]",
   route:
     "bg-gradient-to-r from-indigo-500 to-sky-400 shadow-[0_0_10px_oklch(65%_0.20_255/0.45)]",
   plan:
@@ -58,6 +68,8 @@ const KIND_BAR_COMPLETED: Record<SpanKind, string> = {
     "bg-gradient-to-r from-cyan-500 to-indigo-400 shadow-[0_0_10px_oklch(68%_0.18_225/0.45)]",
   verify:
     "bg-gradient-to-r from-amber-400 to-emerald-400 shadow-[0_0_10px_oklch(75%_0.18_85/0.45)]",
+  repair:
+    "bg-gradient-to-r from-amber-500 to-rose-400 shadow-[0_0_10px_oklch(70%_0.20_35/0.45)]",
   synthesis:
     "bg-gradient-to-r from-emerald-400 to-cyan-400 shadow-[0_0_10px_oklch(72%_0.18_165/0.45)]",
 };
@@ -85,6 +97,28 @@ export function TraceWaterfall({
   liveElapsedMs,
   isRunning,
 }: TraceWaterfallProps) {
+  const [collapsedIds, setCollapsedIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+
+  const childCounts = useMemo(() => getChildCountMap(spans), [spans]);
+  const visibleSpans = useMemo(
+    () => flattenVisibleTree(spans, collapsedIds),
+    [spans, collapsedIds],
+  );
+
+  const toggleCollapse = (id: string) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
   const maxSpanEnd = spans.reduce((max, s) => {
     const dur =
       s.status === "running"
@@ -114,8 +148,8 @@ export function TraceWaterfall({
           No active run
         </p>
         <p className="mt-1 max-w-sm text-xs leading-relaxed text-ink-muted">
-          Run a task to visualize the stage waterfall (route, plan, and
-          subtasks) with timings and token usage.
+          Run a task to visualize the execution tree (route, plan, subtasks,
+          verify, and repair) with timings and token usage.
         </p>
       </Panel>
     );
@@ -145,8 +179,11 @@ export function TraceWaterfall({
       </div>
 
       <div className="space-y-1 p-1.5">
-        {spans.map((span) => {
+        {visibleSpans.map((span) => {
           const isSelected = span.id === selectedSpanId;
+          const depth = span.depth ?? 0;
+          const childCount = childCounts.get(span.id) ?? 0;
+          const isCollapsed = collapsedIds.has(span.id);
           const activeDuration =
             span.status === "running"
               ? Math.max(0, liveElapsedMs - span.offsetMs)
@@ -174,18 +211,47 @@ export function TraceWaterfall({
                 : formatDuration(activeDuration);
 
           return (
-            <button
+            <div
               key={span.id}
-              type="button"
+              role="button"
+              tabIndex={0}
               onClick={() => onSelectSpan(span.id)}
-              className={`grid w-full grid-cols-[minmax(280px,1fr)_minmax(240px,1.15fr)] items-center gap-5 rounded-lg px-4 py-3 text-left outline-none transition ${
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSelectSpan(span.id);
+                }
+              }}
+              className={`grid w-full cursor-pointer grid-cols-[minmax(280px,1fr)_minmax(240px,1.15fr)] items-center gap-5 rounded-lg px-4 py-3 text-left outline-none transition ${
                 isSelected
                   ? "bg-surface-elevated/80 ring-1 ring-inset ring-accent/45"
                   : "hover:bg-surface/80"
               }`}
             >
-              <div className="min-w-0 space-y-1.5">
-                <div className="flex items-center gap-2.5">
+              <div
+                className="min-w-0 space-y-1.5"
+                style={{ paddingLeft: `${depth * 18}px` }}
+              >
+                <div className="flex items-center gap-2">
+                  {childCount > 0 ? (
+                    <button
+                      type="button"
+                      aria-label={isCollapsed ? "Expand node" : "Collapse node"}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleCollapse(span.id);
+                      }}
+                      className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-ink-muted hover:bg-surface-elevated hover:text-ink"
+                    >
+                      {isCollapsed ? (
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  ) : (
+                    <span className="h-4 w-4 shrink-0" />
+                  )}
                   <StatusIcon status={span.status} />
                   <Badge
                     mono
@@ -197,9 +263,14 @@ export function TraceWaterfall({
                   <span className="truncate text-sm font-medium text-ink">
                     {span.title}
                   </span>
+                  {childCount > 0 && isCollapsed && (
+                    <span className="shrink-0 rounded bg-surface-elevated px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
+                      +{childCount}
+                    </span>
+                  )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 pl-6">
+                <div className="flex flex-wrap items-center gap-2 pl-12">
                   {span.group && span.model && (
                     <span className="inline-flex items-center gap-1 rounded bg-surface-elevated/90 px-2 py-0.5 font-mono text-xs text-ink-subtle">
                       <span className="text-ink-muted">{span.group}</span>
@@ -255,7 +326,7 @@ export function TraceWaterfall({
                   </span>
                 </div>
               </div>
-            </button>
+            </div>
           );
         })}
       </div>

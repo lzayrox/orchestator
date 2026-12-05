@@ -10,7 +10,7 @@ import type {
 } from "@orchestrator/shared";
 import { registry } from "../../providers/registry";
 import type { WorkerAgent } from "../../providers/domain/types";
-import { DagRunner } from "./dag-runner.usecase";
+import { createWorkerModule } from "../worker.module";
 
 function createTestWorker(config: {
   id: string;
@@ -92,7 +92,7 @@ describe("DagRunner real scheduling, concurrency, and failure propagation", () =
       })),
     };
 
-    const runner = new DagRunner();
+    const runner = createWorkerModule().runner;
     const res = await runner.runPlan(plan, repoDir);
 
     expect(res.success).toBe(true);
@@ -166,7 +166,7 @@ describe("DagRunner real scheduling, concurrency, and failure propagation", () =
       ],
     };
 
-    const runner = new DagRunner();
+    const runner = createWorkerModule().runner;
     const res = await runner.runPlan(plan, repoDir);
 
     expect(res.success).toBe(true);
@@ -252,7 +252,7 @@ describe("DagRunner real scheduling, concurrency, and failure propagation", () =
       ],
     };
 
-    const runner = new DagRunner();
+    const runner = createWorkerModule().runner;
     const res = await runner.runPlan(plan, repoDir, {
       callbacks: {
         onTaskSkipped: (task, _workerId, _meta, failedDependencies) => {
@@ -333,7 +333,7 @@ describe("DagRunner real scheduling, concurrency, and failure propagation", () =
       ],
     };
 
-    const runner = new DagRunner();
+    const runner = createWorkerModule().runner;
     const res = await runner.runPlan(plan, repoDir, {
       callbacks: {
         onTaskSkipped: (task, _workerId, _meta, failedDependencies) => {
@@ -414,7 +414,7 @@ describe("DagRunner real scheduling, concurrency, and failure propagation", () =
       ],
     };
 
-    const runner = new DagRunner();
+    const runner = createWorkerModule().runner;
     const res = await runner.runPlan(plan, repoDir, {
       isolateWithoutGit: true,
     });
@@ -553,7 +553,7 @@ describe("DagRunner real scheduling, concurrency, and failure propagation", () =
       ],
     };
 
-    const runner = new DagRunner();
+    const runner = createWorkerModule().runner;
     const res = await runner.runPlan(plan, repoDir, {
       isolateWithoutGit: true,
     });
@@ -561,5 +561,73 @@ describe("DagRunner real scheduling, concurrency, and failure propagation", () =
     expect(res.success).toBe(true);
     expect(receivedMode).toBe("read-only");
     expect(receivedWorktreePath).toBe(repoDir);
+  });
+
+  test("captures workspace creation errors cleanly and cascade-skips dependent tasks", async () => {
+    const workerId = "test:ws-fail-worker";
+    registry.register(
+      createTestWorker({
+        id: workerId,
+        maxConcurrency: 2,
+        handler: async () => ({
+          success: true,
+          summary: "should not run",
+          group: "test",
+          model: "ws-fail-worker",
+          durationMs: 1,
+        }),
+      }),
+    );
+
+    const skipped: string[] = [];
+    const completed: string[] = [];
+    const runner = createWorkerModule({
+      workspaceManager: {
+        async create() {
+          throw new Error("disk full while creating worktree");
+        },
+      },
+    }).runner;
+
+    const plan: ExecutionPlan = {
+      goalSummary: "Workspace creation failure",
+      subtasks: [
+        {
+          id: "t1",
+          title: "Task 1",
+          kind: "implement",
+          mode: "write",
+          instruction: "edit a",
+          targetFiles: [],
+          dependsOn: [],
+          recommendedWorker: workerId,
+          complexity: "low",
+        },
+        {
+          id: "t2",
+          title: "Task 2",
+          kind: "implement",
+          mode: "write",
+          instruction: "edit b",
+          targetFiles: [],
+          dependsOn: ["t1"],
+          recommendedWorker: workerId,
+          complexity: "low",
+        },
+      ],
+    };
+
+    const res = await runner.runPlan(plan, repoDir, {
+      callbacks: {
+        onTaskComplete: (task) => completed.push(task.id),
+        onTaskSkipped: (task) => skipped.push(task.id),
+      },
+    });
+
+    expect(res.success).toBe(false);
+    expect(res.results.t1?.success).toBe(false);
+    expect(res.results.t1?.error).toContain("disk full while creating worktree");
+    expect(completed).toEqual(["t1"]);
+    expect(skipped).toEqual(["t2"]);
   });
 });

@@ -11,12 +11,10 @@ interface SseEventStreamProps {
 
 const EVENT_BADGE_TONE: Record<OrchestrateEventName, BadgeTone> = {
   session: "muted",
-  route: "soft",
-  plan: "accent",
-  "task:start": "accent",
-  "task:progress": "muted",
-  "task:complete": "bright",
-  "task:skipped": "strong",
+  "session:title": "soft",
+  "node:start": "accent",
+  "node:progress": "muted",
+  "node:complete": "bright",
   done: "bright",
   error: "alert",
   ping: "neutral",
@@ -26,26 +24,20 @@ function summarizeEvent(entry: LoggedEvent): string {
   switch (entry.event) {
     case "session":
       return entry.data.sessionId;
-    case "route":
-      return `${entry.data.strategy} (${entry.data.category}) · ${entry.data.group}/${entry.data.model} · ${entry.data.durationMs}ms${
-        entry.data.usage ? ` · ${entry.data.usage.totalTokens} tok` : ""
-      }`;
-    case "plan":
-      return `${entry.data.subtasks.length} subtasks (${entry.data.source}) · ${entry.data.group}/${entry.data.model} · ${entry.data.durationMs}ms${
-        entry.data.usage ? ` · ${entry.data.usage.totalTokens} tok` : ""
-      }`;
-    case "task:start":
-      return `${entry.data.taskId} · ${entry.data.group}/${entry.data.model} · ${entry.data.title}`;
-    case "task:progress":
-      return `${entry.data.taskId} · [${entry.data.entry.type.toUpperCase()}]: ${entry.data.entry.text.slice(0, 120)}`;
-    case "task:complete":
-      return `${entry.data.taskId} · ${entry.data.result.success ? "OK" : "FAIL"} · ${entry.data.result.group}/${entry.data.result.model} · ${entry.data.result.durationMs}ms${
-        entry.data.result.usage
-          ? ` · ${entry.data.result.usage.totalTokens} tok`
+    case "session:title":
+      return entry.data.title;
+    case "node:start":
+      return `[${entry.data.kind}] ${entry.data.title}${
+        entry.data.group && entry.data.model
+          ? ` · ${entry.data.group}/${entry.data.model}`
           : ""
       }`;
-    case "task:skipped":
-      return `${entry.data.taskId} · skipped (${entry.data.failedDependencies.join(", ")})`;
+    case "node:progress":
+      return `${entry.data.nodeId} · [${entry.data.entry.type.toUpperCase()}]: ${entry.data.entry.text.slice(0, 120)}`;
+    case "node:complete":
+      return `${entry.data.nodeId} · ${entry.data.status.toUpperCase()} · ${entry.data.durationMs}ms${
+        entry.data.usage ? ` · ${entry.data.usage.totalTokens} tok` : ""
+      }`;
     case "done":
       return `${entry.data.strategy} · ${entry.data.success ? "SUCCESS" : "FAILED"} · ${entry.data.durationMs}ms${
         entry.data.usage ? ` · ${entry.data.usage.totalTokens} tok` : ""

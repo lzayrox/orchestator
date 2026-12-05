@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { resolveServerBindConfig } from "./config/security";
-import db from "./db/init";
+import db, { recoverInterruptedSessions } from "./db/init";
+import { createChatsModule } from "./modules/chats/chats.module";
 import { createOrchestratorModule } from "./modules/orchestrator/orchestrator.module";
 import { createProvidersModule } from "./modules/providers/providers.module";
 import { sessionsRepo } from "./modules/sessions/infrastructure/persistence/sqlite-session.repository";
@@ -12,6 +13,7 @@ import { createBodyLimitMiddleware } from "./shared/http/middlewares/body-limit.
 import { createCorsMiddleware } from "./shared/http/middlewares/cors.middleware";
 
 const bindConfig = resolveServerBindConfig();
+recoverInterruptedSessions();
 const providersModule = createProvidersModule();
 const orchestratorModule = createOrchestratorModule({
   sessions: sessionsRepo,
@@ -19,6 +21,7 @@ const orchestratorModule = createOrchestratorModule({
 const sessionsModule = createSessionsModule({
   sessions: sessionsRepo,
 });
+const chatsModule = createChatsModule();
 
 const app = new Hono();
 app.onError((err, c) => {
@@ -37,6 +40,7 @@ mountControllers(v1, [
   providersModule.controller,
   orchestratorModule.controller,
   sessionsModule.controller,
+  chatsModule.controller,
 ]);
 
 app.route("/api/v1", v1);
@@ -47,8 +51,9 @@ function handleShutdown(): void {
   shuttingDown = true;
   try {
     db.close();
-  } catch {
-    return;
+  } catch (err) {
+    console.error("[shutdown] Failed to close database:", err);
+    process.exit(1);
   }
   process.exit(0);
 }

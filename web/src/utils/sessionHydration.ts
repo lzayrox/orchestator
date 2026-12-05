@@ -11,6 +11,7 @@ import {
   buildDirectAnswerSpan,
   buildPlanSpan,
   buildSubtaskSpan,
+  executionNodeToSpan,
   splitWorkerId,
 } from "@/utils/spans";
 
@@ -49,6 +50,10 @@ function isDoneEvent(value: unknown): value is DoneEvent {
 }
 
 function buildSpansForTurn(turn: SessionTurn, repoPath: string): TraceSpan[] {
+  if (turn.nodes && turn.nodes.length > 0) {
+    return turn.nodes.map(executionNodeToSpan);
+  }
+
   const doneEvent = isDoneEvent(turn.result) ? turn.result : null;
   const spans: TraceSpan[] = [];
   const routeOffsetMs = turn.route?.durationMs ?? 0;
@@ -219,6 +224,7 @@ export function hydrateRunStateFromSession(detail: SessionDetail): RunState {
       repoPath: session.repoPath,
     },
     sessionId: session.id,
+    sessionTitle: session.title ?? null,
     activeTurnId: latest.id,
     activeTurnIndex: latest.turnIndex,
     previousTurns,

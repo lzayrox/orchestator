@@ -3,17 +3,9 @@ import { cp, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import type { WorkspaceOptions } from "../../orchestrator/application/orchestrator.ports";
+import type { TaskWorkspace } from "../application/worker.ports";
 
-export type { WorkspaceOptions };
-
-export interface TaskWorkspace {
-  path: string;
-  strategyId: string;
-  branchName?: string;
-  hasChanges?: () => Promise<boolean>;
-  mergeBack?: () => Promise<void>;
-  cleanup: () => Promise<void>;
-}
+export type { TaskWorkspace, WorkspaceOptions };
 
 export interface WorkspaceStrategy {
   readonly id: string;

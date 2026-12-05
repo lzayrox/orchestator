@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import { relative } from "node:path";
 import { z } from "zod";
 import { resolveSafePath } from "../safe-path";
-import { defineWorktreeTool } from "../tool.port";
+import { WorktreeToolBase } from "../tool.port";
 import {
   WORKTREE_LIMITS,
   buildRgExcludeGlobs,
@@ -22,14 +22,22 @@ const SearchCodeInputSchema = z.object({
     .default(WORKTREE_LIMITS.defaultSearchLimit),
 });
 
-export const searchCodeTool = defineWorktreeTool({
-  name: "search_code",
-  description:
-    "Search text or regex with ripgrep inside the worktree. Optionally filter files with glob (e.g. '*.{tsx,html,css}'). Output is paginated; use offset/limit or subpath to inspect more matches.",
-  inputSchema: SearchCodeInputSchema,
-  formatLabel: (args) =>
-    args.glob ? `${args.query} (${args.glob})` : args.query,
-  async execute(worktreePath, args) {
+export class SearchCodeTool extends WorktreeToolBase<
+  typeof SearchCodeInputSchema
+> {
+  readonly name = "search_code";
+  readonly description =
+    "Search text or regex with ripgrep inside the worktree. Optionally filter files with glob (e.g. '*.{tsx,html,css}'). Output is paginated; use offset/limit or subpath to inspect more matches.";
+  readonly inputSchema = SearchCodeInputSchema;
+
+  protected formatParsedLabel(args: z.infer<typeof SearchCodeInputSchema>): string {
+    return args.glob ? `${args.query} (${args.glob})` : args.query;
+  }
+
+  protected async run(
+    worktreePath: string,
+    args: z.infer<typeof SearchCodeInputSchema>,
+  ): Promise<string> {
     const target = resolveSafePath(worktreePath, args.subpath);
     let isDir: boolean;
     try {
@@ -77,5 +85,7 @@ export const searchCodeTool = defineWorktreeTool({
       WORKTREE_LIMITS.maxToolOutputChars,
       "Narrow query/subpath or reduce limit.",
     );
-  },
-});
+  }
+}
+
+export const searchCodeTool = new SearchCodeTool();

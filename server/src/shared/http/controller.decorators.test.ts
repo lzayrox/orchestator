@@ -152,4 +152,43 @@ describe("HTTP controller decorators", () => {
     expect(res.headers.get("X-Method-Mw")).toBe("1");
     expect(trace).toEqual(["class", "method", "handler"]);
   });
+
+  test("supports combining @ValidateBody and @ValidateQuery on the same route", async () => {
+    @Controller("/combined")
+    class CombinedController {
+      @Post("/")
+      @ValidateBody(CreateItemSchema)
+      @ValidateQuery(ListQuerySchema)
+      create(
+        c: Context,
+        payload: {
+          body: z.infer<typeof CreateItemSchema>;
+          query: z.infer<typeof ListQuerySchema>;
+        },
+      ) {
+        return c.json(payload, 201);
+      }
+    }
+
+    const app = new Hono();
+    mountControllers(app, [new CombinedController()]);
+
+    const invalidQuery = await app.request("/combined?limit=0", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "ok" }),
+    });
+    expect(invalidQuery.status).toBe(400);
+
+    const okRes = await app.request("/combined?limit=5", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "combo" }),
+    });
+    expect(okRes.status).toBe(201);
+    expect(await okRes.json()).toEqual({
+      body: { name: "combo" },
+      query: { limit: 5 },
+    });
+  });
 });

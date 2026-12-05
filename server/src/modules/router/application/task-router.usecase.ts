@@ -67,6 +67,12 @@ export class TaskRouter implements RouterPort {
 
     const systemPrompt = await this.loadPrompt("router", { availableWorkers });
 
+    onProgress?.({
+      type: "info",
+      text: `Routing with ${router.id}`,
+      source: router.id,
+    });
+
     const { data: decision, usage } = await router.generateStructured({
       systemPrompt,
       userPrompt: prependConversationContext(userGoal, conversationContext),

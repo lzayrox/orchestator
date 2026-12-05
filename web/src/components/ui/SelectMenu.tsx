@@ -14,6 +14,8 @@ interface SelectMenuProps {
   options: SelectMenuOption[];
   placeholder?: string;
   className?: string;
+  placement?: "bottom" | "top";
+  size?: "md" | "sm";
 }
 
 export function SelectMenu({
@@ -22,6 +24,8 @@ export function SelectMenu({
   options,
   placeholder = "Default (config.json)",
   className,
+  placement = "bottom",
+  size = "md",
 }: SelectMenuProps) {
   const [open, setOpen] = useState(false);
   const [highlighted, setHighlighted] = useState<number>(-1);
@@ -104,9 +108,12 @@ export function SelectMenu({
         onClick={handleToggle}
         onKeyDown={handleKeyDown}
         className={cn(
-          "flex w-full items-center justify-between border bg-canvas/90 py-2 pl-3 pr-2.5 text-left text-xs text-ink-secondary outline-none transition-colors",
+          "flex w-full items-center justify-between border bg-canvas/90 text-left text-xs text-ink-secondary outline-none transition-colors",
+          size === "sm" ? "py-1 pl-2 pr-1.5" : "py-2 pl-3 pr-2.5",
           open
-            ? "rounded-t-lg rounded-b-none border-accent/70 ring-2 ring-accent/20"
+            ? placement === "top"
+              ? "rounded-b-lg rounded-t-none border-accent/70 ring-2 ring-accent/20"
+              : "rounded-t-lg rounded-b-none border-accent/70 ring-2 ring-accent/20"
             : "rounded-lg border-line hover:border-line-strong focus:border-accent/70 focus:ring-2 focus:ring-accent/20",
         )}
       >
@@ -135,7 +142,12 @@ export function SelectMenu({
       {open && (
         <div
           role="listbox"
-          className="ui-popover-enter absolute left-0 right-0 top-full z-30 -mt-px max-h-64 overflow-y-auto rounded-b-lg border border-accent/70 border-t-line bg-canvas/95 p-1 shadow-2xl backdrop-blur-xl"
+          className={cn(
+            "ui-popover-enter absolute left-0 right-0 z-30 max-h-64 overflow-y-auto border border-accent/70 bg-canvas/95 p-1 shadow-2xl backdrop-blur-xl",
+            placement === "top"
+              ? "bottom-full -mb-px rounded-t-lg border-b-line"
+              : "top-full -mt-px rounded-b-lg border-t-line",
+          )}
         >
           {allOptions.map((option, index) => {
             const isSelected = option.value === value;

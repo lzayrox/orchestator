@@ -37,6 +37,7 @@ export function SessionHeader({
     runState.status === "running" ? liveElapsedMs : runState.durationMs;
   const usage = runState.totalUsage;
   const title =
+    runState.sessionTitle?.trim() ||
     runState.previousTurns[0]?.userGoal?.trim() ||
     runState.request?.userGoal?.trim() ||
     "New run";

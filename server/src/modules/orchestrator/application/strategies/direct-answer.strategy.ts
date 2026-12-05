@@ -36,51 +36,79 @@ export class DirectAnswerStrategy implements OrchestrationStrategy {
       throw new Error("No model available for direct answer.");
     }
 
-    const basePrompt = await this.loadSystemPrompt();
-    const systemPrompt = ctx.decision.language
-      ? `${basePrompt}\n\n[Output Language: ${ctx.decision.language}]`
-      : basePrompt;
-
-    const { data: reply, usage: replyUsage } =
-      await answerModel.generateStructured({
-        systemPrompt,
-        userPrompt: prependConversationContext(
-          ctx.input.userGoal,
-          ctx.conversationContext?.directAnswer,
-        ),
-        schema: DirectAnswerSchema,
-        signal: ctx.signal,
-        onProgress: (entry) => {
-          void ctx.emit("task:progress", {
-            taskId: "stage:direct-answer",
-            entry,
-          });
-        },
-      });
-
-    if (ctx.signal?.aborted) {
-      throw new Error("Execution aborted by client.");
-    }
-
-    const durationMs = ctx.timer.elapsedMs();
-    const payload: DoneEvent = {
-      sessionId: ctx.sessionId,
-      strategy: "direct-answer",
-      success: true,
-      answer: reply.answer,
+    const answerNode = await ctx.nodes.startNode({
+      id: `${ctx.turnId}:direct-answer`,
+      parentNodeId: ctx.parentNodeId,
+      kind: "direct-answer",
+      depth: ctx.depth,
+      title: "Direct Answer",
       group: answerModel.group,
       model: answerModel.model,
-      durationMs,
-      usage: sumTokenUsage([ctx.decision.usage, replyUsage]),
-    };
+      input: { userGoal: ctx.input.userGoal },
+    });
 
-    this.sessions.completeSession(
-      ctx.sessionId,
-      payload,
-      durationMs,
-      "completed",
-      ctx.turnId,
-    );
-    await ctx.emit("done", payload);
+    try {
+      const basePrompt = await this.loadSystemPrompt();
+      const systemPrompt = ctx.decision.language
+        ? `${basePrompt}\n\n[Output Language: ${ctx.decision.language}]`
+        : basePrompt;
+
+      const { data: reply, usage: replyUsage } =
+        await answerModel.generateStructured({
+          systemPrompt,
+          userPrompt: prependConversationContext(
+            ctx.input.userGoal,
+            ctx.conversationContext?.directAnswer,
+          ),
+          schema: DirectAnswerSchema,
+          signal: ctx.signal,
+          onProgress: (entry) => {
+            ctx.nodes.appendLog(answerNode.id, entry);
+          },
+        });
+
+      if (ctx.signal?.aborted) {
+        throw new Error("Execution aborted by client.");
+      }
+
+      const durationMs = ctx.timer.elapsedMs();
+      const payload: DoneEvent = {
+        sessionId: ctx.sessionId,
+        strategy: "direct-answer",
+        success: true,
+        answer: reply.answer,
+        group: answerModel.group,
+        model: answerModel.model,
+        durationMs,
+        usage: sumTokenUsage([ctx.decision.usage, replyUsage]),
+      };
+
+      await ctx.nodes.completeNode(answerNode.id, {
+        status: "completed",
+        durationMs: answerNode.elapsedMs(),
+        group: answerModel.group,
+        model: answerModel.model,
+        usage: replyUsage,
+        output: { answer: reply.answer },
+      });
+
+      this.sessions.completeSession(
+        ctx.sessionId,
+        payload,
+        durationMs,
+        "completed",
+        ctx.turnId,
+      );
+      await ctx.emit("done", payload);
+    } catch (err) {
+      await ctx.nodes.completeNode(answerNode.id, {
+        status: "failed",
+        durationMs: answerNode.elapsedMs(),
+        group: answerModel.group,
+        model: answerModel.model,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      throw err;
+    }
   }
 }

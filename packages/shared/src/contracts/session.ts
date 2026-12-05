@@ -1,4 +1,5 @@
 import type { DoneEvent, RouteEvent } from "./events";
+import type { ExecutionNode } from "./execution-node";
 import type { ExecutionPlan } from "./subtask";
 
 export type SessionStrategy = "direct-answer" | "single-worker" | "full-dag";
@@ -76,10 +77,12 @@ export interface SessionTurn {
   createdAt: number;
   updatedAt: number;
   subtasks: SubtaskRun[];
+  nodes?: ExecutionNode[];
 }
 
 export interface SessionDetail {
   session: Session;
   subtasks: SubtaskRun[];
   turns: SessionTurn[];
+  nodes?: ExecutionNode[];
 }

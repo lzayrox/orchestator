@@ -4,6 +4,7 @@ import { WORKTREE_LIMITS, formatNumberedLines } from "./worktree-policy";
 
 export interface PreloadTargetFilesResult {
   preloadedFiles: string[];
+  missingFiles: string[];
   skippedFiles: string[];
   block: string;
 }
@@ -23,10 +24,11 @@ export async function preloadTargetFiles(
 
   const uniquePaths = [...new Set(targetFiles.map((p) => p.trim()).filter(Boolean))];
   if (uniquePaths.length === 0) {
-    return { preloadedFiles: [], skippedFiles: [], block: "" };
+    return { preloadedFiles: [], missingFiles: [], skippedFiles: [], block: "" };
   }
 
   const preloadedFiles: string[] = [];
+  const missingFiles: string[] = [];
   const skippedFiles: string[] = [];
   const sections: string[] = [];
   let totalChars = 0;
@@ -65,13 +67,19 @@ export async function preloadTargetFiles(
       sections.push(section);
       preloadedFiles.push(relPath);
       totalChars += section.length;
-    } catch {
-      skippedFiles.push(relPath);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      if (code === "ENOENT" || code === "ENOTDIR") {
+        missingFiles.push(relPath);
+      } else {
+        skippedFiles.push(relPath);
+      }
     }
   }
 
   return {
     preloadedFiles,
+    missingFiles,
     skippedFiles,
     block: sections.join("\n\n"),
   };

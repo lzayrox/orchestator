@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { preloadTargetFiles } from "./preload-files";
 import { resolveSafePath } from "./safe-path";
 import { defaultWorktreeTools } from "./tool-registry";
 
@@ -261,5 +262,159 @@ describe("Worktree tools and filesystem sandbox", () => {
       { command: "bun --version", cwd: "../" },
     );
     expect(blockedTraversal).toContain("ERROR:");
+  });
+
+  test("deduplicates identical read-only tool calls per session and invalidates after edit_files", async () => {
+    const sessionA = defaultWorktreeTools.createSession(["src/helper.ts"]);
+    const sessionB = defaultWorktreeTools.createSession();
+
+    const firstSearch = await sessionA.execute(worktreeDir, "search_code", {
+      query: "greet",
+    });
+    expect(firstSearch.output).toContain("src/helper.ts");
+    expect(firstSearch.warning).toBeUndefined();
+
+    const duplicateSearch = await sessionA.execute(worktreeDir, "search_code", {
+      query: "greet",
+      subpath: ".",
+      offset: 0,
+    });
+    expect(duplicateSearch.output).toContain("Already executed identical search_code");
+    expect(duplicateSearch.warning).toContain("skipped redundant search_code(greet)");
+
+    const otherSessionSearch = await sessionB.execute(worktreeDir, "search_code", {
+      query: "greet",
+    });
+    expect(otherSessionSearch.output).toContain("src/helper.ts");
+    expect(otherSessionSearch.warning).toBeUndefined();
+
+    const firstList = await sessionA.execute(worktreeDir, "list_files", {
+      subpath: "src",
+    });
+    expect(firstList.output).toContain("src/app.ts");
+    expect(firstList.warning).toBeUndefined();
+
+    const duplicateList = await sessionA.execute(worktreeDir, "list_files", {
+      subpath: "src",
+    });
+    expect(duplicateList.output).toContain("Already executed identical list_files");
+    expect(duplicateList.warning).toContain("skipped redundant list_files(src)");
+
+    const preloadedRead = await sessionA.execute(worktreeDir, "read_files", {
+      paths: ["./src/helper.ts"],
+    });
+    expect(preloadedRead.output).toContain("Already preloaded in full");
+    expect(preloadedRead.warning).toContain("skipped redundant read_files");
+
+    const rangeRead = await sessionA.execute(worktreeDir, "read_files", {
+      paths: ["src/app.ts"],
+      startLine: 1,
+      endLine: 40,
+    });
+    expect(rangeRead.output).toContain("line-1:");
+    expect(rangeRead.warning).toBeUndefined();
+
+    const coveredRead = await sessionA.execute(worktreeDir, "read_files", {
+      paths: ["src/app.ts"],
+      startLine: 10,
+      endLine: 25,
+    });
+    expect(coveredRead.output).toContain("Already read in earlier turns");
+    expect(coveredRead.warning).toContain("skipped redundant read_files");
+
+    const editResult = await sessionA.execute(worktreeDir, "edit_files", {
+      operations: [
+        {
+          path: "src/helper.ts",
+          mode: "patch",
+          search: "return `hello ${name}`;",
+          content: "return `hi ${name}`;",
+        },
+      ],
+    });
+    expect(editResult.output).toContain("PATCH OK: src/helper.ts");
+
+    const searchAfterEdit = await sessionA.execute(worktreeDir, "search_code", {
+      query: "greet",
+    });
+    expect(searchAfterEdit.output).toContain("src/helper.ts");
+    expect(searchAfterEdit.warning).toBeUndefined();
+
+    const readAfterEdit = await sessionA.execute(worktreeDir, "read_files", {
+      paths: ["src/helper.ts"],
+    });
+    expect(readAfterEdit.output).toContain("hi ${name}");
+    expect(readAfterEdit.warning).toBeUndefined();
+  });
+
+  test("preloadTargetFiles separates existing, missing, and oversized files", async () => {
+    const result = await preloadTargetFiles(worktreeDir, [
+      "src/helper.ts",
+      "apps/new-app/src/domain/math.ts",
+      "huge.txt",
+    ]);
+
+    expect(result.preloadedFiles).toEqual(["src/helper.ts"]);
+    expect(result.missingFiles).toEqual(["apps/new-app/src/domain/math.ts"]);
+    expect(result.skippedFiles).toEqual(["huge.txt"]);
+    expect(result.block).toContain("src/helper.ts");
+  });
+
+  test("edit_files rejects invalid JSON on write and patch without corrupting disk", async () => {
+    await Bun.write(
+      join(worktreeDir, "package.json"),
+      '{\n  "name": "demo",\n  "version": "1.0.0"\n}\n',
+    );
+
+    const invalidWrite = await defaultWorktreeTools.execute(
+      worktreeDir,
+      "edit_files",
+      {
+        operations: [
+          {
+            path: "broken.json",
+            mode: "write",
+            content: '{\n  "a": 1\n  "b": 2\n}\n',
+          },
+        ],
+      },
+    );
+    expect(invalidWrite).toContain("WRITE ERROR in broken.json: invalid JSON");
+    expect(await Bun.file(join(worktreeDir, "broken.json")).exists()).toBe(false);
+
+    const invalidPatch = await defaultWorktreeTools.execute(
+      worktreeDir,
+      "edit_files",
+      {
+        operations: [
+          {
+            path: "package.json",
+            mode: "patch",
+            search: '"version": "1.0.0"',
+            content: '"version": "1.0.0"\n  "extra": true',
+          },
+        ],
+      },
+    );
+    expect(invalidPatch).toContain(
+      "PATCH ERROR in package.json: resulting file is invalid JSON",
+    );
+    const untouched = await Bun.file(join(worktreeDir, "package.json")).text();
+    expect(() => JSON.parse(untouched)).not.toThrow();
+
+    const validTsconfig = await defaultWorktreeTools.execute(
+      worktreeDir,
+      "edit_files",
+      {
+        operations: [
+          {
+            path: "tsconfig.json",
+            mode: "write",
+            content: '{\n  "compilerOptions": {\n    "strict": true,\n  }\n}\n',
+          },
+        ],
+      },
+    );
+    expect(validTsconfig).toContain("WRITE OK: tsconfig.json");
   });
 });

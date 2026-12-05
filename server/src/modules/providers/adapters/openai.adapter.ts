@@ -11,7 +11,6 @@ import {
 } from "../tools/tool-registry";
 import { preloadTargetFiles } from "../tools/preload-files";
 import type { WorktreeToolDefinition } from "../tools/tool.port";
-import { WORKTREE_LIMITS } from "../tools/worktree-policy";
 import type {
   ProgressCallback,
   ProviderCapabilities,
@@ -136,30 +135,25 @@ function compactOldToolMessages(
   }
 }
 
-function mergeLineInterval(
-  existing: Array<[number, number]>,
-  next: [number, number],
-): Array<[number, number]> {
-  const sorted = [...existing, next].sort((a, b) => a[0] - b[0]);
-  const merged: Array<[number, number]> = [];
-  for (const [start, end] of sorted) {
-    const last = merged[merged.length - 1];
-    if (!last || start > last[1] + 1) {
-      merged.push([start, end]);
-    } else if (end > last[1]) {
-      last[1] = end;
-    }
-  }
-  return merged;
-}
+const HARMONY_TOOL_SUFFIX_RE = /(commentary|analysis|final)$/i;
 
-function findCoveringInterval(
-  intervals: Array<[number, number]>,
-  target: [number, number],
-): [number, number] | undefined {
-  return intervals.find(
-    ([start, end]) => target[0] >= start && target[1] <= end,
-  );
+export function normalizeToolCallName(
+  rawName: string,
+  knownToolNames: ReadonlySet<string>,
+): string {
+  const trimmed = rawName.trim();
+  if (knownToolNames.has(trimmed)) {
+    return trimmed;
+  }
+  const withoutPrefix = trimmed.replace(/^functions\./i, "");
+  if (knownToolNames.has(withoutPrefix)) {
+    return withoutPrefix;
+  }
+  const withoutSuffix = withoutPrefix.replace(HARMONY_TOOL_SUFFIX_RE, "");
+  if (knownToolNames.has(withoutSuffix)) {
+    return withoutSuffix;
+  }
+  return trimmed;
 }
 
 export class OpenAICompatibleAdapter implements OrchestratorAgent, WorkerAgent {
@@ -372,10 +366,7 @@ export class OpenAICompatibleAdapter implements OrchestratorAgent, WorkerAgent {
       input.worktreePath,
       input.targetFiles,
     );
-    const normalizeToolPath = (p: string) =>
-      p.trim().replace(/\\/g, "/").replace(/^\.\//, "");
-    const preloadedSet = new Set(preloaded.preloadedFiles.map(normalizeToolPath));
-    const readIntervalsByFile = new Map<string, Array<[number, number]>>();
+    const toolSession = this.tools.createSession(preloaded.preloadedFiles);
     if (preloaded.preloadedFiles.length > 0) {
       emitStructuredProgress(
         onProgress,
@@ -398,8 +389,13 @@ export class OpenAICompatibleAdapter implements OrchestratorAgent, WorkerAgent {
       preloaded.preloadedFiles.length > 0
         ? `Preloaded file contents (complete files below — do NOT call read_files again for these paths):\n\n${preloaded.block}`
         : undefined,
-      preloaded.skippedFiles.length > 0 && preloaded.preloadedFiles.length > 0
-        ? `Target files not preloaded (call read_files if needed): ${preloaded.skippedFiles.join(", ")}`
+      preloaded.missingFiles.length > 0
+        ? isReadOnly
+          ? `Target files not found on disk: ${preloaded.missingFiles.join(", ")}`
+          : `New target files (do not exist on disk yet — create them directly with edit_files mode="write"; parent directories are created automatically; do NOT call list_files or read_files to search for them): ${preloaded.missingFiles.join(", ")}`
+        : undefined,
+      preloaded.skippedFiles.length > 0
+        ? `Target files not preloaded due to size limits (call read_files if needed): ${preloaded.skippedFiles.join(", ")}`
         : undefined,
       `Task: ${input.instruction}`,
     ].filter(Boolean);
@@ -413,6 +409,7 @@ export class OpenAICompatibleAdapter implements OrchestratorAgent, WorkerAgent {
     ];
 
     try {
+      let emptyResponseRetried = false;
       for (let step = 0; step < maxSteps; step++) {
         if (signal?.aborted) {
           return {
@@ -468,9 +465,51 @@ export class OpenAICompatibleAdapter implements OrchestratorAgent, WorkerAgent {
         messages.push(msg);
 
         if (!msg.tool_calls || msg.tool_calls.length === 0) {
+          const trimmedContent = msg.content?.trim() ?? "";
+          if (
+            !trimmedContent &&
+            !emptyResponseRetried &&
+            !signal?.aborted &&
+            !timedOut &&
+            !controller.signal.aborted
+          ) {
+            emptyResponseRetried = true;
+            emitStructuredProgress(
+              onProgress,
+              "warn",
+              "Model returned an empty final response; requesting tool-free summary...",
+              this.id,
+            );
+            messages.push({
+              role: "user",
+              content:
+                "Your previous response was empty. Provide your complete final summary now based on the inspected files without calling any tools.",
+            });
+            const retryRes = await this.client.chat.completions.create(
+              {
+                model: resolvedModel,
+                ...this.buildCompletionParams(),
+                messages,
+              },
+              { signal: controller.signal },
+            );
+            stepUsages.push(extractOpenAIUsage(retryRes.usage));
+            const retryContent = retryRes.choices[0]?.message?.content?.trim();
+            if (retryContent) {
+              return {
+                success: true,
+                summary: retryContent,
+                group: this.group,
+                model: resolvedModel,
+                durationMs: clock.elapsedMs(),
+                usage: sumTokenUsage(stepUsages),
+              };
+            }
+          }
+
           return {
             success: true,
-            summary: msg.content ?? "Task completed.",
+            summary: trimmedContent || "Task completed.",
             group: this.group,
             model: resolvedModel,
             durationMs: clock.elapsedMs(),
@@ -491,6 +530,13 @@ export class OpenAICompatibleAdapter implements OrchestratorAgent, WorkerAgent {
             };
           }
           if (call.type !== "function") continue;
+          const knownToolNames = new Set(
+            this.tools.list().map((tool) => tool.name),
+          );
+          const toolName = normalizeToolCallName(
+            call.function.name,
+            knownToolNames,
+          );
           let args: Record<string, unknown>;
           try {
             const parsed = JSON.parse(call.function.arguments || "{}") as unknown;
@@ -504,136 +550,45 @@ export class OpenAICompatibleAdapter implements OrchestratorAgent, WorkerAgent {
             emitStructuredProgress(
               onProgress,
               "warn",
-              `malformed tool arguments for ${call.function.name}: ${reason}`,
+              `malformed tool arguments for ${toolName}: ${reason}`,
               this.id,
             );
             messages.push({
               role: "tool",
               tool_call_id: call.id,
-              content: `Error: Invalid JSON arguments for tool "${call.function.name}" (${reason}). Retry with a valid tool name and valid JSON object arguments.`,
+              content: `Error: Invalid JSON arguments for tool "${toolName}" (${reason}). Retry with a valid tool name and valid JSON object arguments.`,
             });
             continue;
           }
           emitStructuredProgress(
             onProgress,
             "tool",
-            this.tools.formatProgressLabel(call.function.name, args),
+            this.tools.formatProgressLabel(toolName, args),
             this.id,
           );
 
           let output: string;
-          const requestedReadPaths =
-            call.function.name === "read_files"
-              ? Array.isArray(args.paths)
-                ? args.paths
-                : typeof args.path === "string" && args.path.trim()
-                  ? [args.path]
-                  : null
-              : null;
-
-          if (isReadOnly && !this.tools.isReadOnly(call.function.name)) {
-            output = `Tool ${call.function.name} is disabled in read-only mode.`;
-          } else if (commandsDisabled && call.function.name === "run_command") {
+          if (isReadOnly && !this.tools.isReadOnly(toolName)) {
+            output = `Tool ${toolName} is disabled in read-only mode.`;
+          } else if (commandsDisabled && toolName === "run_command") {
             output =
               "Tool run_command is disabled during standard DAG implementation; automated verification runs after all subtasks complete.";
-          } else if (requestedReadPaths) {
-            const startLine =
-              typeof args.startLine === "number" && args.startLine >= 1
-                ? Math.trunc(args.startLine)
-                : 1;
-            const endLine =
-              typeof args.endLine === "number" && args.endLine >= startLine
-                ? Math.min(
-                    Math.trunc(args.endLine),
-                    startLine + WORKTREE_LIMITS.maxReadLines - 1,
-                  )
-                : startLine + WORKTREE_LIMITS.defaultReadLines - 1;
-            const skippedPreloaded: string[] = [];
-            const skippedCovered: string[] = [];
-            const pathsToRead: string[] = [];
-
-            for (const rawPath of requestedReadPaths) {
-              if (typeof rawPath !== "string") continue;
-              const norm = normalizeToolPath(rawPath);
-              if (preloadedSet.has(norm)) {
-                skippedPreloaded.push(rawPath);
-                continue;
-              }
-              const covered = findCoveringInterval(
-                readIntervalsByFile.get(norm) ?? [],
-                [startLine, endLine],
-              );
-              if (covered) {
-                skippedCovered.push(
-                  `${rawPath} [covered by L${covered[0]}-${covered[1]}]`,
-                );
-              } else {
-                readIntervalsByFile.set(
-                  norm,
-                  mergeLineInterval(readIntervalsByFile.get(norm) ?? [], [
-                    startLine,
-                    endLine,
-                  ]),
-                );
-                pathsToRead.push(rawPath);
-              }
-            }
-
-            const notes: string[] = [];
-            if (skippedPreloaded.length > 0) {
-              notes.push(
-                `Already preloaded in full in the initial prompt (do not re-read): ${skippedPreloaded.join(", ")}`,
-              );
-            }
-            if (skippedCovered.length > 0) {
-              notes.push(
-                `Already read in earlier turns (use previous output): ${skippedCovered.join(", ")}`,
-              );
-            }
-
-            if (pathsToRead.length === 0) {
-              emitStructuredProgress(
-                onProgress,
-                "warn",
-                `skipped redundant read_files (${[...skippedPreloaded, ...skippedCovered].join(", ")})`,
-                this.id,
-              );
-              output = notes.join("\n");
-            } else {
-              const fetched = await this.tools.execute(
-                input.worktreePath,
-                call.function.name,
-                { ...args, paths: pathsToRead },
-                controller.signal,
-              );
-              output =
-                notes.length > 0 ? `${notes.join("\n")}\n\n${fetched}` : fetched;
-            }
           } else {
-            output = await this.tools.execute(
+            const execution = await toolSession.execute(
               input.worktreePath,
-              call.function.name,
+              toolName,
               args,
               controller.signal,
             );
-            if (
-              call.function.name === "edit_files" &&
-              Array.isArray(args.operations)
-            ) {
-              for (const op of args.operations) {
-                if (
-                  op &&
-                  typeof op === "object" &&
-                  typeof (op as Record<string, unknown>).path === "string"
-                ) {
-                  const edited = normalizeToolPath(
-                    (op as Record<string, unknown>).path as string,
-                  );
-                  preloadedSet.delete(edited);
-                  readIntervalsByFile.delete(edited);
-                }
-              }
+            if (execution.warning) {
+              emitStructuredProgress(
+                onProgress,
+                "warn",
+                execution.warning,
+                this.id,
+              );
             }
+            output = execution.output;
           }
 
           messages.push({
@@ -720,5 +675,90 @@ export class OpenAICompatibleAdapter implements OrchestratorAgent, WorkerAgent {
       clearTimeout(timeoutId);
       signal?.removeEventListener("abort", onExternalAbort);
     }
+  }
+
+  async streamChat(params: {
+    messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
+    reasoningEffort?: "low" | "medium" | "high";
+    temperature?: number;
+    maxTokens?: number;
+    signal?: AbortSignal;
+    onDelta?: (delta: string) => void;
+    onThink?: (delta: string) => void;
+  }): Promise<{
+    content: string;
+    thinking: string;
+    durationMs: number;
+    usage?: TokenUsage;
+  }> {
+    const clock = startTimer();
+    const completionParams: {
+      temperature?: number;
+      max_tokens?: number;
+      reasoning_effort?: "low" | "medium" | "high";
+    } = {};
+
+    const resolvedTemp = params.temperature ?? this.apiParams?.temperature;
+    if (resolvedTemp !== undefined) {
+      completionParams.temperature = resolvedTemp;
+    }
+    if (params.maxTokens !== undefined) {
+      completionParams.max_tokens = params.maxTokens;
+    }
+    if (params.reasoningEffort !== undefined) {
+      completionParams.reasoning_effort = params.reasoningEffort;
+    }
+
+    const stream = await this.client.chat.completions.create(
+      {
+        model: this.model,
+        ...completionParams,
+        messages: params.messages,
+        stream: true,
+        stream_options: { include_usage: true },
+      },
+      { signal: params.signal },
+    );
+
+    let content = "";
+    let thinking = "";
+    let usage: TokenUsage | undefined;
+
+    for await (const chunk of stream) {
+      if (chunk.usage) {
+        usage = extractOpenAIUsage(chunk.usage);
+      }
+      const delta = chunk.choices[0]?.delta as
+        | {
+            content?: string | null;
+            reasoning_content?: string | null;
+            reasoning?: string | null;
+          }
+        | undefined;
+      if (!delta) continue;
+
+      const thinkChunk =
+        typeof delta.reasoning_content === "string"
+          ? delta.reasoning_content
+          : typeof delta.reasoning === "string"
+            ? delta.reasoning
+            : "";
+      if (thinkChunk) {
+        thinking += thinkChunk;
+        params.onThink?.(thinkChunk);
+      }
+
+      if (typeof delta.content === "string" && delta.content.length > 0) {
+        content += delta.content;
+        params.onDelta?.(delta.content);
+      }
+    }
+
+    return {
+      content,
+      thinking,
+      durationMs: clock.elapsedMs(),
+      usage,
+    };
   }
 }

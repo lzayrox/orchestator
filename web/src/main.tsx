@@ -12,6 +12,8 @@ createRoot(document.getElementById("root")!).render(
         <Routes>
           <Route path="/" element={<App />} />
           <Route path="/sessions/:sessionId" element={<App />} />
+          <Route path="/chats/new" element={<App />} />
+          <Route path="/chats/:chatId" element={<App />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>

@@ -136,6 +136,13 @@ export interface RouterPort {
   ): Promise<RouteResult>;
 }
 
+export interface SessionTitleGeneratorPort {
+  generateTitle(
+    userGoal: string,
+    signal?: AbortSignal,
+  ): Promise<string | null>;
+}
+
 export interface PlannerPort {
   createPlan(req: PlanRequest): Promise<PlanResult>;
 }
@@ -152,15 +159,21 @@ export interface RunnerPort {
   ): Promise<PlanExecutionResult>;
 }
 
+import type { ExecutionNodeTracker } from "./execution-node.tracker";
+
 export interface StrategyContext {
   sessionId: string;
   turnId: string;
   turnIndex: number;
+  parentNodeId: string;
+  depth: number;
+  nodes: ExecutionNodeTracker;
   input: OrchestrateInput;
   decision: RouteResult;
   conversationContext?: {
     directAnswer?: string;
     planner?: string;
+    singleWorker?: string;
   };
   timer: OrchestratorTimer;
   emit: OrchestrateEventSink;

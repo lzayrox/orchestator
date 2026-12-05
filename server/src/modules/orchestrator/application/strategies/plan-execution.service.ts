@@ -1,16 +1,13 @@
-import {
-  formatProgressLogEntry,
-  type DoneEvent,
-  type ExecutionPlan,
-  type PlanEvent,
-  type RouteEvent,
-  type SessionApprovalInfo,
-  type Subtask,
-  type TokenUsage,
-  type WorkerTaskOutput,
+import type {
+  DoneEvent,
+  ExecutionPlan,
+  PlanEvent,
+  SessionApprovalInfo,
+  Subtask,
+  TokenUsage,
+  WorkerTaskOutput,
 } from "@orchestrator/shared";
 import { ensureNotAborted } from "../../../../utils/abort";
-import { startTimer } from "../../../../utils/timer";
 import { sumTokenUsage } from "../../../../utils/token-usage";
 import type { SessionRepository } from "../../../sessions/domain/session.repository";
 import type {
@@ -25,7 +22,7 @@ import type {
   VerificationSuiteResult,
 } from "../orchestrator.ports";
 
-const MAX_REPAIR_ITERATIONS = 2;
+const MAX_REPAIR_DEPTH = 2;
 const MAX_SYNTHESIS_CONTEXT_PER_TASK = 3_000;
 
 export interface PlanExecutionServiceDeps {
@@ -40,18 +37,28 @@ export interface PlanExecutionServiceDeps {
   ) => Promise<string | null>;
 }
 
-function prefixPlanSubtasks(plan: ExecutionPlan, prefix: string): ExecutionPlan {
-  const idMap = new Map(
-    plan.subtasks.map((subtask) => [subtask.id, `${prefix}-${subtask.id}`]),
-  );
-  return {
-    ...plan,
-    subtasks: plan.subtasks.map((subtask) => ({
-      ...subtask,
-      id: idMap.get(subtask.id) ?? `${prefix}-${subtask.id}`,
-      dependsOn: subtask.dependsOn.map((dep) => idMap.get(dep) ?? dep),
-    })),
+interface ExecutionTreeParams {
+  parentNodeId: string;
+  depth: number;
+  repairDepth: number;
+  strategy: "single-worker" | "full-dag";
+  plan: ExecutionPlan;
+  targetRepoPath: string;
+  isolateWithoutGit?: boolean;
+  allowCommands: boolean;
+  emitPlanNode: boolean;
+  planMeta?: {
+    group?: string;
+    model?: string;
+    durationMs?: number;
+    usage?: TokenUsage;
   };
+}
+
+interface ExecutionTreeOutcome {
+  success: boolean;
+  results: Record<string, WorkerTaskOutput>;
+  usages: Array<TokenUsage | undefined>;
 }
 
 function formatUpstreamContext(
@@ -95,83 +102,126 @@ export class PlanExecutionService {
         Promise.resolve(null));
   }
 
-  private buildRunnerCallbacks(ctx: StrategyContext): RunnerCallbacks {
+  private buildRunnerCallbacks(
+    ctx: StrategyContext,
+    parentNodeId: string,
+    depth: number,
+  ): RunnerCallbacks {
+    const nodeIdByTaskId = new Map<string, string>();
+    const nodeStartByTaskId = new Map<string, () => number>();
+
     return {
-      onTaskStart: (task: Subtask, workerId: string, meta) => {
-        this.sessions.startSubtask(
-          ctx.sessionId,
-          task.id,
-          task.title,
-          workerId,
-          ctx.turnId,
-        );
-        void ctx.emit("task:start", {
-          taskId: task.id,
+      onTaskStart: (task: Subtask, _workerId: string, meta) => {
+        const nodeId = `${parentNodeId}:task:${task.id}`;
+        nodeIdByTaskId.set(task.id, nodeId);
+        const kind = task.kind === "synthesis" ? "synthesis" : "subtask";
+        const startPromise = ctx.nodes.startNode({
+          id: nodeId,
+          parentNodeId,
+          kind,
+          depth,
           title: task.title,
+          subtitle: task.id,
           group: meta.group,
           model: meta.model,
+          dependsOn: task.dependsOn,
+          targetFiles: task.targetFiles,
+          input: {
+            taskId: task.id,
+            instruction: task.instruction,
+            targetFiles: task.targetFiles,
+            dependsOn: task.dependsOn,
+            recommendedWorker: task.recommendedWorker,
+            complexity: task.complexity,
+          },
+        });
+        void startPromise.then((handle) => {
+          nodeStartByTaskId.set(task.id, handle.elapsedMs);
         });
       },
       onTaskProgress: (taskId, entry) => {
-        this.sessions.appendSubtaskLog(
-          ctx.sessionId,
-          taskId,
-          formatProgressLogEntry(entry),
-          ctx.turnId,
-        );
-        void ctx.emit("task:progress", { taskId, entry });
+        const nodeId =
+          nodeIdByTaskId.get(taskId) ?? `${parentNodeId}:task:${taskId}`;
+        ctx.nodes.appendLog(nodeId, entry);
       },
       onTaskComplete: (task: Subtask, result: WorkerTaskOutput) => {
-        this.sessions.completeSubtask(ctx.sessionId, task.id, result, ctx.turnId);
-        void ctx.emit("task:complete", { taskId: task.id, result });
-      },
-      onTaskSkipped: (task, workerId, meta, failedDependencies, result) => {
-        const reason = result.error ?? "DEPENDENCY_FAILED";
-        this.sessions.skipSubtask(
-          ctx.sessionId,
-          task.id,
-          task.title,
-          workerId,
-          reason,
-          ctx.turnId,
-        );
-        void ctx.emit("task:skipped", {
-          taskId: task.id,
-          title: task.title,
-          reason,
-          failedDependencies,
-          group: meta.group,
-          model: meta.model,
+        const nodeId =
+          nodeIdByTaskId.get(task.id) ?? `${parentNodeId}:task:${task.id}`;
+        const elapsed = nodeStartByTaskId.get(task.id)?.();
+        void ctx.nodes.completeNode(nodeId, {
+          status: result.success ? "completed" : "failed",
+          durationMs: result.durationMs ?? elapsed ?? 0,
+          group: result.group,
+          model: result.model,
+          usage: result.usage,
+          output: {
+            success: result.success,
+            summary: result.summary,
+          },
+          error: result.error ?? null,
         });
+      },
+      onTaskSkipped: (task, _workerId, meta, failedDependencies, result) => {
+        const nodeId = `${parentNodeId}:task:${task.id}`;
+        const reason = result.error ?? "DEPENDENCY_FAILED";
+        void ctx.nodes
+          .startNode({
+            id: nodeId,
+            parentNodeId,
+            kind: task.kind === "synthesis" ? "synthesis" : "subtask",
+            depth,
+            title: task.title,
+            subtitle: task.id,
+            group: meta.group,
+            model: meta.model,
+            status: "skipped",
+            dependsOn: task.dependsOn,
+            targetFiles: task.targetFiles,
+            input: {
+              taskId: task.id,
+              failedDependencies,
+            },
+          })
+          .then(() =>
+            ctx.nodes.completeNode(nodeId, {
+              status: "skipped",
+              durationMs: 0,
+              group: meta.group,
+              model: meta.model,
+              output: {
+                success: false,
+                summary: result.summary,
+                failedDependencies,
+              },
+              error: reason,
+            }),
+          );
       },
     };
   }
 
   private async runTrackedVerification(
     ctx: StrategyContext,
+    parentNodeId: string,
+    depth: number,
     targetRepoPath: string,
     pass: number,
   ): Promise<{
     verifyResult: VerificationSuiteResult | null;
     taskId: string;
-    output: WorkerTaskOutput | null;
+    output: WorkerTaskOutput;
   }> {
     const taskId = `verify-pass-${pass}`;
-    const title = `Verify project checks (pass ${pass})`;
-    const clock = startTimer();
-
-    this.sessions.startSubtask(
-      ctx.sessionId,
-      taskId,
-      title,
-      "system:verify",
-      ctx.turnId,
-    );
-    await ctx.emit("task:start", {
-      taskId,
-      title,
+    const verifyNode = await ctx.nodes.startNode({
+      id: `${parentNodeId}:${taskId}`,
+      parentNodeId,
+      kind: "verify",
+      depth,
+      title: `Verify project checks (pass ${pass})`,
+      subtitle: taskId,
       group: "system",
       model: "verify-suite",
+      input: { repoPath: targetRepoPath, pass },
     });
 
     const verifyResult = this.verification
@@ -179,21 +229,12 @@ export class PlanExecutionService {
           targetRepoPath,
           ctx.signal,
           (entry) => {
-            this.sessions.appendSubtaskLog(
-              ctx.sessionId,
-              taskId,
-              formatProgressLogEntry(entry),
-              ctx.turnId,
-            );
-            void ctx.emit("task:progress", {
-              taskId,
-              entry,
-            });
+            ctx.nodes.appendLog(verifyNode.id, entry);
           },
         )
       : null;
-    const durationMs = clock.elapsedMs();
 
+    const durationMs = verifyNode.elapsedMs();
     if (!verifyResult) {
       const skippedOutput: WorkerTaskOutput = {
         success: true,
@@ -202,13 +243,13 @@ export class PlanExecutionService {
         model: "verify-suite",
         durationMs,
       };
-      this.sessions.completeSubtask(
-        ctx.sessionId,
-        taskId,
-        skippedOutput,
-        ctx.turnId,
-      );
-      await ctx.emit("task:complete", { taskId, result: skippedOutput });
+      await ctx.nodes.completeNode(verifyNode.id, {
+        status: "completed",
+        durationMs,
+        group: "system",
+        model: "verify-suite",
+        output: skippedOutput,
+      });
       return { verifyResult: null, taskId, output: skippedOutput };
     }
 
@@ -220,133 +261,297 @@ export class PlanExecutionService {
       durationMs,
       ...(verifyResult.passed ? {} : { error: "VERIFICATION_FAILED" }),
     };
-    this.sessions.completeSubtask(ctx.sessionId, taskId, output, ctx.turnId);
-    await ctx.emit("task:complete", { taskId, result: output });
+
+    await ctx.nodes.completeNode(verifyNode.id, {
+      status: verifyResult.passed ? "completed" : "failed",
+      durationMs,
+      group: "system",
+      model: "verify-suite",
+      output,
+      error: verifyResult.passed ? null : "VERIFICATION_FAILED",
+    });
+
     return { verifyResult, taskId, output };
   }
 
-  private async buildRepairPlan(
+  private async executeRepairChildNode(
     ctx: StrategyContext,
+    parentNodeId: string,
+    depth: number,
+    repairDepth: number,
     targetRepoPath: string,
+    isolateWithoutGit: boolean | undefined,
     verificationSummary: string,
-    attempt: number,
-  ): Promise<{
-    plan: ExecutionPlan;
-    usage: Array<TokenUsage | undefined>;
-    routeTaskId: string;
-    routeOutput: WorkerTaskOutput;
-  } | null> {
-    if (!this.router) return null;
+  ): Promise<ExecutionTreeOutcome | null> {
+    if (!this.router) {
+      return null;
+    }
 
-    const routeTaskId = `stage:route:repair-${attempt}`;
-    const routeTitle = `Route · repair (pass ${attempt})`;
-    const routeClock = startTimer();
-
-    this.sessions.startSubtask(
-      ctx.sessionId,
-      routeTaskId,
-      routeTitle,
-      ctx.input.routerId || "router",
-      ctx.turnId,
-    );
+    const repairNode = await ctx.nodes.startNode({
+      id: `${parentNodeId}:repair-${repairDepth}`,
+      parentNodeId,
+      kind: "repair",
+      depth,
+      title: `Repair pass ${repairDepth}`,
+      subtitle: `depth-${repairDepth}`,
+      input: { attempt: repairDepth },
+    });
 
     const retryNote =
-      attempt > 1
+      repairDepth > 1
         ? " The previous repair attempt did not resolve the failing checks; escalate complexity if a stronger native worker is needed."
         : "";
     const repairGoal = `Automated verification failed after implementing "${ctx.input.userGoal}".${retryNote} Fix the failing checks directly in this repository:\n\n${verificationSummary}`;
 
-    const repairDecision = await this.router.classify(
-      repairGoal,
-      ctx.input.routerId,
-      ctx.signal,
-      (entry) => {
-        this.sessions.appendSubtaskLog(
-          ctx.sessionId,
-          routeTaskId,
-          formatProgressLogEntry(entry),
-          ctx.turnId,
-        );
-        void ctx.emit("task:progress", {
-          taskId: routeTaskId,
-          entry,
+    try {
+      const routeNode = await ctx.nodes.startNode({
+        id: `${repairNode.id}:route`,
+        parentNodeId: repairNode.id,
+        kind: "route",
+        depth: depth + 1,
+        title: `Route · repair (pass ${repairDepth})`,
+        input: { userGoal: repairGoal },
+      });
+
+      const repairDecision = await this.router.classify(
+        repairGoal,
+        ctx.input.routerId,
+        ctx.signal,
+        (entry) => {
+          ctx.nodes.appendLog(routeNode.id, entry);
+        },
+      );
+
+      await ctx.nodes.completeNode(routeNode.id, {
+        status: "completed",
+        durationMs: routeNode.elapsedMs(),
+        group: repairDecision.group,
+        model: repairDecision.model,
+        usage: repairDecision.usage,
+        output: repairDecision,
+      });
+
+      const usages: Array<TokenUsage | undefined> = [repairDecision.usage];
+      let repairPlan: ExecutionPlan;
+      let repairStrategy: "single-worker" | "full-dag" = "single-worker";
+      let planMeta:
+        | {
+            group?: string;
+            model?: string;
+            durationMs?: number;
+            usage?: TokenUsage;
+          }
+        | undefined;
+
+      if (repairDecision.strategy === "full-dag" && this.planner) {
+        repairStrategy = "full-dag";
+        const planNode = await ctx.nodes.startNode({
+          id: `${repairNode.id}:plan`,
+          parentNodeId: repairNode.id,
+          kind: "plan",
+          depth: depth + 1,
+          title: `Plan · repair (pass ${repairDepth})`,
+          input: { userGoal: repairGoal, repoPath: targetRepoPath },
         });
+        const planned = await this.planner.createPlan({
+          userGoal: repairGoal,
+          repoPath: targetRepoPath,
+          orchestratorId: ctx.input.plannerId,
+          complexity: repairDecision.complexity,
+          signal: ctx.signal,
+          onProgress: (entry) => {
+            ctx.nodes.appendLog(planNode.id, entry);
+          },
+        });
+        await ctx.nodes.completeNode(planNode.id, {
+          status: "completed",
+          durationMs: planNode.elapsedMs(),
+          group: planned.group,
+          model: planned.model,
+          usage: planned.usage,
+          output: planned,
+        });
+        usages.push(planned.usage);
+        repairPlan = planned;
+      } else {
+        const fallbackWorker =
+          repairDecision.recommendedWorker ||
+          (await this.verification?.selectNativeCodeWorker())?.id ||
+          "";
+        if (!fallbackWorker) {
+          await ctx.nodes.completeNode(repairNode.id, {
+            status: "failed",
+            durationMs: repairNode.elapsedMs(),
+            error: "No worker available for repair.",
+          });
+          return null;
+        }
+        repairPlan = {
+          goalSummary: `Repair verification failures (pass ${repairDepth})`,
+          subtasks: [
+            {
+              id: `repair-${repairDepth}-fix`,
+              title: `Repair failing checks (pass ${repairDepth})`,
+              kind: "implement",
+              mode: "write",
+              instruction: repairGoal,
+              targetFiles: repairDecision.targetFiles,
+              dependsOn: [],
+              recommendedWorker: fallbackWorker,
+              complexity: repairDecision.complexity ?? "medium",
+            },
+          ],
+        };
+        planMeta = {
+          group: repairDecision.group,
+          model: repairDecision.model,
+          durationMs: 0,
+        };
+      }
+
+      const childOutcome = await this.executeExecutionTree(ctx, {
+        parentNodeId: repairNode.id,
+        depth: depth + 1,
+        repairDepth,
+        strategy: repairStrategy,
+        plan: repairPlan,
+        targetRepoPath,
+        isolateWithoutGit,
+        allowCommands: true,
+        emitPlanNode: repairStrategy === "single-worker",
+        planMeta,
+      });
+
+      await ctx.nodes.completeNode(repairNode.id, {
+        status: childOutcome.success ? "completed" : "failed",
+        durationMs: repairNode.elapsedMs(),
+        output: { success: childOutcome.success },
+        error: childOutcome.success ? null : "REPAIR_FAILED",
+      });
+
+      return {
+        success: childOutcome.success,
+        results: childOutcome.results,
+        usages: [...usages, ...childOutcome.usages],
+      };
+    } catch (err) {
+      await ctx.nodes.completeNode(repairNode.id, {
+        status: "failed",
+        durationMs: repairNode.elapsedMs(),
+        error: err instanceof Error ? err.message : String(err),
+      });
+      throw err;
+    }
+  }
+
+  private async executeExecutionTree(
+    ctx: StrategyContext,
+    params: ExecutionTreeParams,
+  ): Promise<ExecutionTreeOutcome> {
+    if (params.emitPlanNode) {
+      const count = params.plan.subtasks.length;
+      const planNode = await ctx.nodes.startNode({
+        id: `${params.parentNodeId}:plan`,
+        parentNodeId: params.parentNodeId,
+        kind: "plan",
+        depth: params.depth,
+        title: `Plan · ${count} ${count === 1 ? "subtask" : "subtasks"}`,
+        subtitle: params.plan.goalSummary,
+        group: params.planMeta?.group ?? null,
+        model: params.planMeta?.model ?? null,
+        input: {
+          userGoal: ctx.input.userGoal,
+          repoPath: params.targetRepoPath,
+        },
+      });
+      await ctx.nodes.completeNode(planNode.id, {
+        status: "completed",
+        durationMs: params.planMeta?.durationMs ?? 0,
+        group: params.planMeta?.group ?? null,
+        model: params.planMeta?.model ?? null,
+        usage: params.planMeta?.usage ?? null,
+        output: {
+          goalSummary: params.plan.goalSummary,
+          subtasks: params.plan.subtasks.map((s) => ({
+            id: s.id,
+            title: s.title,
+            recommendedWorker: s.recommendedWorker,
+            dependsOn: s.dependsOn,
+            complexity: s.complexity,
+          })),
+        },
+      });
+    }
+
+    const callbacks = this.buildRunnerCallbacks(
+      ctx,
+      params.parentNodeId,
+      params.depth,
+    );
+    const execution = await this.runner.runPlan(
+      params.plan,
+      params.targetRepoPath,
+      {
+        isolateWithoutGit: params.isolateWithoutGit,
+        signal: ctx.signal,
+        callbacks,
+        allowCommands: params.allowCommands,
       },
     );
 
-    const routeDurationMs = routeClock.elapsedMs();
-    const routeEvent: RouteEvent = {
-      id: routeTaskId,
-      title: `Route · ${repairDecision.strategy} (repair ${attempt})`,
-      ...repairDecision,
-      durationMs: routeDurationMs,
-    };
-    await ctx.emit("route", routeEvent);
+    ensureNotAborted(ctx.signal);
 
-    const routeOutput: WorkerTaskOutput = {
-      success: true,
-      summary: JSON.stringify(routeEvent, null, 2),
-      group: repairDecision.group,
-      model: repairDecision.model,
-      durationMs: routeDurationMs,
-      usage: repairDecision.usage,
-    };
-    this.sessions.completeSubtask(
-      ctx.sessionId,
-      routeTaskId,
-      routeOutput,
-      ctx.turnId,
-    );
-
-    const usage: Array<TokenUsage | undefined> = [];
-
-    if (repairDecision.strategy === "full-dag" && this.planner) {
-      const planned = await this.planner.createPlan({
-        userGoal: repairGoal,
-        repoPath: targetRepoPath,
-        orchestratorId: ctx.input.plannerId,
-        complexity: repairDecision.complexity,
-        signal: ctx.signal,
-        onProgress: (entry) => {
-          void ctx.emit("task:progress", {
-            taskId: "stage:plan",
-            entry,
-          });
-        },
-      });
-      usage.push(planned.usage);
-      return {
-        plan: prefixPlanSubtasks(planned, `repair-${attempt}`),
-        usage,
-        routeTaskId,
-        routeOutput,
-      };
+    const mergedResults: Record<string, WorkerTaskOutput> = {};
+    for (const [taskId, output] of Object.entries(execution.results)) {
+      const key =
+        params.repairDepth > 0 ? `repair-${params.repairDepth}:${taskId}` : taskId;
+      mergedResults[key] = output;
     }
 
-    const fallbackWorker =
-      repairDecision.recommendedWorker ||
-      (await this.verification?.selectNativeCodeWorker())?.id ||
-      "";
-    if (!fallbackWorker) return null;
+    const usages: Array<TokenUsage | undefined> = [];
+    let overallSuccess = execution.success;
+    const hadWriteTasks = params.plan.subtasks.some((t) => t.mode === "write");
 
-    const singleRepairPlan: ExecutionPlan = {
-      goalSummary: `Repair verification failures (pass ${attempt})`,
-      subtasks: [
-        {
-          id: `repair-${attempt}-fix`,
-          title: `Repair failing checks (pass ${attempt})`,
-          kind: "implement",
-          mode: "write",
-          instruction: repairGoal,
-          targetFiles: repairDecision.targetFiles,
-          dependsOn: [],
-          recommendedWorker: fallbackWorker,
-          complexity: repairDecision.complexity ?? "medium",
-        },
-      ],
+    if (overallSuccess && hadWriteTasks && !ctx.signal?.aborted) {
+      const verifyPass = params.repairDepth + 1;
+      const verified = await this.runTrackedVerification(
+        ctx,
+        params.parentNodeId,
+        params.depth,
+        params.targetRepoPath,
+        verifyPass,
+      );
+      mergedResults[verified.taskId] = verified.output;
+
+      if (verified.verifyResult && !verified.verifyResult.passed) {
+        if (params.repairDepth < MAX_REPAIR_DEPTH && this.router) {
+          const repairOutcome = await this.executeRepairChildNode(
+            ctx,
+            params.parentNodeId,
+            params.depth,
+            params.repairDepth + 1,
+            params.targetRepoPath,
+            params.isolateWithoutGit,
+            verified.verifyResult.summary,
+          );
+          if (repairOutcome) {
+            Object.assign(mergedResults, repairOutcome.results);
+            usages.push(...repairOutcome.usages);
+            overallSuccess = repairOutcome.success;
+          } else {
+            overallSuccess = false;
+          }
+        } else {
+          overallSuccess = false;
+        }
+      }
+    }
+
+    return {
+      success: overallSuccess,
+      results: mergedResults,
+      usages,
     };
-
-    return { plan: singleRepairPlan, usage, routeTaskId, routeOutput };
   }
 
   private async resolvePostVerifySynthesisSubtasks(
@@ -394,6 +599,7 @@ export class PlanExecutionService {
     ctx: StrategyContext,
     strategy: "single-worker" | "full-dag",
     plan: PlanEvent,
+    options?: { skipPlanNode?: boolean },
   ): Promise<void> {
     const hadWriteTasks = plan.subtasks.some((t) => t.mode === "write");
     const deferredSynthesis = hadWriteTasks
@@ -416,7 +622,6 @@ export class PlanExecutionService {
     };
 
     this.sessions.setPlan(ctx.sessionId, visiblePlan, ctx.turnId);
-    await ctx.emit("plan", visiblePlan);
 
     let staging: SessionStagingHandle | null = null;
     let keepStaging = false;
@@ -436,85 +641,31 @@ export class PlanExecutionService {
       const isolateWithoutGit = staging
         ? staging.strategyId === "temp-copy"
         : ctx.input.isolateWithoutGit;
-      const callbacks = this.buildRunnerCallbacks(ctx);
 
-      const execution = await this.runner.runPlan(visiblePlan, targetRepoPath, {
+      const treeOutcome = await this.executeExecutionTree(ctx, {
+        parentNodeId: ctx.parentNodeId,
+        depth: ctx.depth,
+        repairDepth: 0,
+        strategy,
+        plan: visiblePlan,
+        targetRepoPath,
         isolateWithoutGit,
-        signal: ctx.signal,
-        callbacks,
         allowCommands: strategy === "single-worker",
+        emitPlanNode: !options?.skipPlanNode,
+        planMeta: {
+          group: visiblePlan.group,
+          model: visiblePlan.model,
+          durationMs: visiblePlan.durationMs,
+          usage: visiblePlan.usage,
+        },
       });
 
-      ensureNotAborted(ctx.signal);
-
       const mergedResults: Record<string, WorkerTaskOutput> = {
-        ...execution.results,
+        ...treeOutcome.results,
       };
-      const extraUsages: Array<TokenUsage | undefined> = [];
-      let overallSuccess = execution.success;
+      const overallSuccess = treeOutcome.success;
 
-      if (overallSuccess && hadWriteTasks && !ctx.signal?.aborted) {
-        const firstVerify = await this.runTrackedVerification(
-          ctx,
-          targetRepoPath,
-          1,
-        );
-        if (firstVerify.output) {
-          mergedResults[firstVerify.taskId] = firstVerify.output;
-        }
-
-        let verifyResult = firstVerify.verifyResult;
-        if (verifyResult && !verifyResult.passed && this.router) {
-          for (
-            let attempt = 1;
-            verifyResult &&
-            !verifyResult.passed &&
-            attempt <= MAX_REPAIR_ITERATIONS &&
-            !ctx.signal?.aborted;
-            attempt += 1
-          ) {
-            const repair = await this.buildRepairPlan(
-              ctx,
-              targetRepoPath,
-              verifyResult.summary,
-              attempt,
-            );
-            if (!repair) break;
-
-            mergedResults[repair.routeTaskId] = repair.routeOutput;
-            extraUsages.push(...repair.usage);
-
-            const repairExec = await this.runner.runPlan(
-              repair.plan,
-              targetRepoPath,
-              {
-                isolateWithoutGit,
-                signal: ctx.signal,
-                callbacks,
-                allowCommands: true,
-              },
-            );
-            Object.assign(mergedResults, repairExec.results);
-
-            ensureNotAborted(ctx.signal);
-
-            const reVerify = await this.runTrackedVerification(
-              ctx,
-              targetRepoPath,
-              attempt + 1,
-            );
-            if (reVerify.output) {
-              mergedResults[reVerify.taskId] = reVerify.output;
-            }
-            verifyResult = reVerify.verifyResult;
-            overallSuccess = repairExec.success && (verifyResult?.passed ?? true);
-          }
-        } else if (verifyResult) {
-          overallSuccess = verifyResult.passed;
-        }
-      }
-
-      if (execution.success && !ctx.signal?.aborted) {
+      if (overallSuccess && !ctx.signal?.aborted) {
         const postVerifySynthesis =
           await this.resolvePostVerifySynthesisSubtasks(
             ctx,
@@ -533,13 +684,18 @@ export class PlanExecutionService {
               instruction: `${subtask.instruction}\n\n[Completed Subtask & Verification Results]\n${upstreamBlock}`,
             })),
           };
+          const synthCallbacks = this.buildRunnerCallbacks(
+            ctx,
+            ctx.parentNodeId,
+            ctx.depth,
+          );
           const synthExec = await this.runner.runPlan(
             synthesisPlan,
             targetRepoPath,
             {
               isolateWithoutGit,
               signal: ctx.signal,
-              callbacks,
+              callbacks: synthCallbacks,
             },
           );
           Object.assign(mergedResults, synthExec.results);
@@ -559,7 +715,7 @@ export class PlanExecutionService {
       const totalUsage = sumTokenUsage([
         ctx.decision.usage,
         plan.usage,
-        ...extraUsages,
+        ...treeOutcome.usages,
         ...Object.values(mergedResults).map((r) => r.usage),
       ]);
       const donePayload: DoneEvent = {

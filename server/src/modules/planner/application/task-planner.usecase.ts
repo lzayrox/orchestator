@@ -138,6 +138,11 @@ ${conversationBlock}      User Goal:
         throw new Error("Planning aborted.");
       }
       const orchestrator = candidateOrchestrators[i]!;
+      req.onProgress?.({
+        type: "info",
+        text: `Planning with ${orchestrator.id}`,
+        source: orchestrator.id,
+      });
       try {
         const { data: rawPlan, usage } = await orchestrator.generateStructured({
           systemPrompt,

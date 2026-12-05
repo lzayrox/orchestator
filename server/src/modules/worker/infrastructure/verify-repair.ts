@@ -1,8 +1,10 @@
+import { join } from "node:path";
 import type { ProgressCallback, WorkerAgent } from "@orchestrator/shared";
 import type { VerificationCommand } from "../../project-ecosystem/ecosystem.types";
 import { projectInspector } from "../../project-ecosystem/project-inspector";
 import { registry } from "../../providers/registry";
 import { selectBestWorker } from "../../providers/domain/worker-scoring";
+import { isIgnoredRepoFile } from "../../providers/tools/worktree-policy";
 
 export type { VerificationCommand };
 
@@ -164,11 +166,60 @@ async function runSingleCommand(
   }
 }
 
+async function validatePackageJsonFiles(
+  repoPath: string,
+): Promise<VerificationCommandResult[]> {
+  const failures: VerificationCommandResult[] = [];
+  const glob = new Bun.Glob("**/package.json");
+  try {
+    for await (const relPath of glob.scan({ cwd: repoPath, onlyFiles: true })) {
+      if (isIgnoredRepoFile(relPath)) continue;
+      const fullPath = join(repoPath, relPath);
+      try {
+        const raw = await Bun.file(fullPath).text();
+        JSON.parse(raw);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        failures.push({
+          label: `${relPath} syntax`,
+          passed: false,
+          exitCode: 1,
+          output: `Invalid JSON in ${relPath}: ${message}`,
+        });
+      }
+    }
+  } catch {
+    return failures;
+  }
+  return failures;
+}
+
 export async function runVerificationSuite(
   repoPath: string,
   signal?: AbortSignal,
   onProgress?: ProgressCallback,
 ): Promise<VerificationSuiteResult | null> {
+  const manifestFailures = await validatePackageJsonFiles(repoPath);
+  if (manifestFailures.length > 0) {
+    for (const failure of manifestFailures) {
+      onProgress?.({
+        type: "error",
+        text: `FAIL (${failure.exitCode}): ${failure.label}`,
+      });
+    }
+    const summary = manifestFailures
+      .map(
+        (r) =>
+          `- FAIL \`${r.label}\` (exit ${r.exitCode}):\n\`\`\`\n${r.output}\n\`\`\``,
+      )
+      .join("\n\n");
+    return {
+      commandsRun: manifestFailures,
+      passed: false,
+      summary,
+    };
+  }
+
   const commands = await detectVerificationCommands(repoPath);
   if (commands.length === 0) return null;
 

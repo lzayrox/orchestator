@@ -21,7 +21,7 @@ import { registry } from "../modules/providers/registry";
 import type { WorkerAgent } from "../modules/providers/domain/types";
 import { createSessionsModule } from "../modules/sessions/sessions.module";
 import { sessionsRepo } from "../modules/sessions/infrastructure/persistence/sqlite-session.repository";
-import { DagRunner } from "../modules/worker/application/dag-runner.usecase";
+import { createWorkerModule } from "../modules/worker/worker.module";
 import { sessionStagingAdapter } from "../modules/worker/infrastructure/session-approval.service";
 import { runGit } from "../modules/worker/infrastructure/workspace";
 
@@ -140,7 +140,7 @@ describe("Session approval staging, diff, approve, and reject", () => {
     };
 
     const planExecutor = new PlanExecutionService({
-      runner: new DagRunner(),
+      runner: createWorkerModule().runner,
       sessions: sessionsRepo,
       staging: sessionStagingAdapter,
     });
@@ -245,7 +245,7 @@ describe("Session approval staging, diff, approve, and reject", () => {
     };
 
     const planExecutor = new PlanExecutionService({
-      runner: new DagRunner(),
+      runner: createWorkerModule().runner,
       sessions: sessionsRepo,
       staging: sessionStagingAdapter,
     });
@@ -320,7 +320,7 @@ describe("Session approval staging, diff, approve, and reject", () => {
     };
 
     const planExecutor = new PlanExecutionService({
-      runner: new DagRunner(),
+      runner: createWorkerModule().runner,
       sessions: sessionsRepo,
       staging: sessionStagingAdapter,
     });

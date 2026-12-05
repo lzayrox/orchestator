@@ -1,5 +1,6 @@
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { RepoPathValidationError } from "../../config/security";
+import { ChatDomainError } from "../../modules/chats/domain/chat.errors";
 import { SessionDomainError } from "../../modules/sessions/domain/session.errors";
 
 export interface HttpErrorResponse {
@@ -17,6 +18,14 @@ export function mapDomainErrorToHttp(err: unknown): HttpErrorResponse {
   if (err instanceof SessionDomainError) {
     const status: ContentfulStatusCode =
       err.code === "SESSION_NOT_FOUND" ? 404 : 409;
+    return { status, body: { error: err.message } };
+  }
+
+  if (err instanceof ChatDomainError) {
+    const status: ContentfulStatusCode =
+      err.code === "CHAT_NOT_FOUND" || err.code === "MODEL_NOT_FOUND"
+        ? 404
+        : 400;
     return { status, body: { error: err.message } };
   }
 

@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type {
+  ExecutionNode,
   ExecutionPlan,
   OrchestrateEventMap,
   OrchestrateEventName,
   OrchestrateEventSink,
   OrchestratorAgent,
+  ProgressLogEntry,
   Session,
   SessionDetail,
   SessionStatus,
@@ -13,16 +15,26 @@ import type {
   WorkerTaskOutput,
 } from "@orchestrator/shared";
 import { OrchestrateTaskUseCase } from "./orchestrate.usecase";
-import type { PlannerPort, RouterPort, RunnerPort } from "./orchestrator.ports";
+import type {
+  PlannerPort,
+  RouterPort,
+  RunnerPort,
+  VerificationPort,
+} from "./orchestrator.ports";
 import { DirectAnswerStrategy } from "./strategies/direct-answer.strategy";
 import { FullDagStrategy } from "./strategies/full-dag.strategy";
 import { PlanExecutionService } from "./strategies/plan-execution.service";
 import { SingleWorkerStrategy } from "./strategies/single-worker.strategy";
-import type { SessionRepository } from "../../sessions/domain/session.repository";
+import type {
+  CompleteExecutionNodeInput,
+  SessionRepository,
+  StartExecutionNodeInput,
+} from "../../sessions/domain/session.repository";
 
 class InMemorySessionRepository implements SessionRepository {
   readonly sessions = new Map<string, Session>();
   readonly subtasks = new Map<string, SubtaskRun[]>();
+  readonly nodes = new Map<string, ExecutionNode[]>();
 
   createSession(id: string, userGoal: string, repoPath: string): void {
     const now = Date.now();
@@ -40,6 +52,64 @@ class InMemorySessionRepository implements SessionRepository {
       updatedAt: now,
     });
     this.subtasks.set(id, []);
+    this.nodes.set(id, []);
+  }
+
+  startNode(node: StartExecutionNodeInput): void {
+    const now = Date.now();
+    const list = this.nodes.get(node.sessionId) ?? [];
+    list.push({
+      id: node.id,
+      sessionId: node.sessionId,
+      turnId: node.turnId,
+      parentNodeId: node.parentNodeId,
+      kind: node.kind,
+      depth: node.depth,
+      orderIndex: node.orderIndex,
+      title: node.title,
+      subtitle: node.subtitle ?? null,
+      group: node.group ?? null,
+      model: node.model ?? null,
+      status: node.status ?? "running",
+      input: node.input,
+      output: undefined,
+      usage: null,
+      logEntries: [],
+      error: null,
+      dependsOn: node.dependsOn,
+      targetFiles: node.targetFiles,
+      offsetMs: node.offsetMs,
+      durationMs: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    this.nodes.set(node.sessionId, list);
+  }
+
+  appendNodeLog(nodeId: string, entry: ProgressLogEntry): void {
+    for (const list of this.nodes.values()) {
+      const target = list.find((n) => n.id === nodeId);
+      if (target) {
+        target.logEntries.push(entry);
+        return;
+      }
+    }
+  }
+
+  completeNode(nodeId: string, update: CompleteExecutionNodeInput): void {
+    for (const list of this.nodes.values()) {
+      const target = list.find((n) => n.id === nodeId);
+      if (target) {
+        target.status = update.status;
+        target.durationMs = update.durationMs;
+        if (update.group !== undefined) target.group = update.group;
+        if (update.model !== undefined) target.model = update.model;
+        if (update.output !== undefined) target.output = update.output;
+        if (update.usage !== undefined) target.usage = update.usage;
+        if (update.error !== undefined) target.error = update.error;
+        return;
+      }
+    }
   }
 
   setRoute(sessionId: string, strategy: SessionStrategy): void {
@@ -158,10 +228,12 @@ class InMemorySessionRepository implements SessionRepository {
   getSession(sessionId: string): SessionDetail | null {
     const session = this.sessions.get(sessionId);
     if (!session) return null;
+    const nodes = this.nodes.get(sessionId) ?? [];
     return {
       session,
       subtasks: this.subtasks.get(sessionId) ?? [],
       turns: [],
+      nodes,
     };
   }
 
@@ -264,9 +336,18 @@ describe("OrchestrateTaskUseCase end-to-end strategies and SSE event contract", 
 
     expect(plannerCalled).toBe(false);
     expect(runnerCalled).toBe(false);
-    expect(events.map((e) => e.event)).toEqual(["session", "route", "done"]);
+    expect(events.map((e) => e.event)).toEqual([
+      "session",
+      "node:start",
+      "node:start",
+      "node:complete",
+      "node:start",
+      "node:complete",
+      "done",
+      "node:complete",
+    ]);
 
-    const doneEvent = events[2];
+    const doneEvent = events.find((e) => e.event === "done");
     expect(doneEvent?.event).toBe("done");
     if (
       doneEvent?.event === "done" &&
@@ -401,23 +482,28 @@ describe("OrchestrateTaskUseCase end-to-end strategies and SSE event contract", 
       emit,
     );
 
-    expect(events.map((e) => e.event)).toEqual([
-      "session",
+    const startedKinds = events
+      .filter((e) => e.event === "node:start")
+      .map((e) => (e.event === "node:start" ? e.data.kind : ""));
+    expect(startedKinds).toEqual([
+      "primary",
       "route",
       "plan",
-      "task:start",
-      "task:progress",
-      "task:complete",
-      "task:skipped",
-      "done",
+      "subtask",
+      "synthesis",
     ]);
+    expect(events.some((e) => e.event === "node:progress")).toBe(true);
+    expect(events.some((e) => e.event === "done")).toBe(true);
 
     const detail = sessions.getSession(sessionId);
     expect(detail?.session.status).toBe("failed");
-    expect(detail?.subtasks.length).toBe(2);
-    expect(detail?.subtasks[0]?.logs).toBe("[INFO]: reading files\n");
-    expect(detail?.subtasks[1]?.taskId).toBe("synthesis");
-    expect(detail?.subtasks[1]?.error).toBe("DEPENDENCY_FAILED");
+    const taskNodes = (detail?.nodes ?? []).filter(
+      (n) => n.kind === "subtask" || n.kind === "synthesis",
+    );
+    expect(taskNodes.length).toBe(2);
+    expect(taskNodes[0]?.logEntries[0]?.text).toBe("reading files");
+    expect(taskNodes[1]?.subtitle).toBe("synthesis");
+    expect(taskNodes[1]?.error).toBe("DEPENDENCY_FAILED");
   });
 
   test("marks session failed and emits error event when router throws", async () => {
@@ -440,7 +526,14 @@ describe("OrchestrateTaskUseCase end-to-end strategies and SSE event contract", 
       emit,
     );
 
-    expect(events.map((e) => e.event)).toEqual(["session", "error"]);
+    expect(events.map((e) => e.event)).toEqual([
+      "session",
+      "node:start",
+      "node:start",
+      "node:complete",
+      "node:complete",
+      "error",
+    ]);
     const stored = sessions.getSession(sessionId);
     expect(stored?.session.status).toBe("failed");
     expect(stored?.session.errorMessage).toBe("Router provider offline");
@@ -522,7 +615,14 @@ describe("OrchestrateTaskUseCase end-to-end strategies and SSE event contract", 
     );
 
     expect(strategyExecuted).toBe(false);
-    expect(events.map((e) => e.event)).toEqual(["session", "error"]);
+    expect(events.map((e) => e.event)).toEqual([
+      "session",
+      "node:start",
+      "node:start",
+      "node:complete",
+      "node:complete",
+      "error",
+    ]);
     const stored = sessions.getSession(sessionId);
     expect(stored?.session.status).toBe("failed");
     expect(stored?.session.errorMessage).toBe("Execution aborted by client.");
@@ -661,19 +761,23 @@ describe("OrchestrateTaskUseCase end-to-end strategies and SSE event contract", 
       emit,
     );
 
-    const planEvent = events.find((e) => e.event === "plan");
-    expect(planEvent?.event).toBe("plan");
-    if (planEvent?.event === "plan") {
-      expect(planEvent.data.subtasks.map((s) => s.id)).toEqual([
-        "add-auth-domain",
-        "add-auth-service",
-      ]);
-    }
+    const planComplete = events.find(
+      (e) =>
+        e.event === "node:complete" &&
+        e.data.nodeId.endsWith(":plan"),
+    );
+    expect(planComplete?.event).toBe("node:complete");
 
-    const startedTaskIds = events
-      .filter((e) => e.event === "task:start")
-      .map((e) => (e.event === "task:start" ? e.data.taskId : ""));
-    expect(startedTaskIds).toEqual([
+    const startedTaskSubtitles = events
+      .filter(
+        (e) =>
+          e.event === "node:start" &&
+          (e.data.kind === "subtask" ||
+            e.data.kind === "verify" ||
+            e.data.kind === "synthesis"),
+      )
+      .map((e) => (e.event === "node:start" ? e.data.subtitle : ""));
+    expect(startedTaskSubtitles).toEqual([
       "add-auth-domain",
       "add-auth-service",
       "verify-pass-1",
@@ -690,5 +794,151 @@ describe("OrchestrateTaskUseCase end-to-end strategies and SSE event contract", 
 
     const stored = sessions.getSession(sessionId);
     expect(stored?.session.status).toBe("completed");
+  });
+
+  test("passes prior turns to a single worker on follow-up requests", async () => {
+    const sessions = new (class extends InMemorySessionRepository {
+      override getSession(sessionId: string): SessionDetail | null {
+        const detail = super.getSession(sessionId);
+        if (!detail) return null;
+
+        return {
+          ...detail,
+          turns: [{
+            ...detail.session,
+            id: "first-turn",
+            sessionId,
+            turnIndex: 1,
+            subtasks: detail.subtasks,
+          }],
+        };
+      }
+    })();
+    const instructions: string[] = [];
+    const router: RouterPort = {
+      classify: async () => ({
+        strategy: "single-worker",
+        category: "question",
+        complexity: "low",
+        language: "es",
+        recommendedWorker: "odu:gpt-oss-120b",
+        targetFiles: [],
+        reasoning: "Inspect the repository",
+        group: "odu",
+        model: "gemma-4-12b",
+      }),
+    };
+    const runner: RunnerPort = {
+      runPlan: async (plan) => {
+        instructions.push(...plan.subtasks.map((task) => task.instruction));
+        return { success: true, results: {}, durationMs: 5 };
+      },
+    };
+    const useCase = new OrchestrateTaskUseCase({
+      router,
+      sessions,
+      strategies: [
+        new SingleWorkerStrategy(new PlanExecutionService({ runner, sessions })),
+      ],
+    });
+    const { emit } = createEventCollector();
+    const repoPath = "/tmp/repo";
+    const firstGoal = "¿Se genera un título al crear una sesión?";
+    const followUp = "¿Puedes revisar el repo y ver si está implementado?";
+
+    const sessionId = await useCase.execute({ userGoal: firstGoal, repoPath }, emit);
+    await useCase.execute({ sessionId, userGoal: followUp, repoPath }, emit);
+
+    expect(instructions).toHaveLength(2);
+    expect(instructions[0]).toBe(firstGoal);
+    expect(instructions[1]).toContain(`User: ${firstGoal}`);
+    expect(instructions[1]).toEndWith(`[Current User Request]\n${followUp}`);
+  });
+
+  test("spawns recursive repair child nodes when verification fails and stops at MAX_REPAIR_DEPTH", async () => {
+    const sessions = new InMemorySessionRepository();
+    let verifyCalls = 0;
+
+    const router: RouterPort = {
+      classify: async () => ({
+        strategy: "single-worker",
+        category: "feature",
+        complexity: "low",
+        language: "en",
+        recommendedWorker: "odu:qwen3-coder-next",
+        targetFiles: ["src/app.ts"],
+        reasoning: "Single file edit",
+        group: "odu",
+        model: "gemma-4-12b",
+      }),
+    };
+
+    const runner: RunnerPort = {
+      runPlan: async (plan, _repoPath, options) => {
+        const results: Record<string, WorkerTaskOutput> = {};
+        for (const task of plan.subtasks) {
+          options?.callbacks?.onTaskStart?.(task, task.recommendedWorker, {
+            group: "odu",
+            model: "qwen3-coder-next",
+          });
+          const out: WorkerTaskOutput = {
+            success: true,
+            summary: `Executed ${task.id}`,
+            group: "odu",
+            model: "qwen3-coder-next",
+            durationMs: 5,
+          };
+          results[task.id] = out;
+          options?.callbacks?.onTaskComplete?.(task, out);
+        }
+        return { success: true, results, durationMs: 5 };
+      },
+    };
+
+    const verification: VerificationPort = {
+      runVerificationSuite: async () => {
+        verifyCalls += 1;
+        return {
+          commandsRun: [
+            { label: "test", passed: false, exitCode: 1, output: "Test failed" },
+          ],
+          passed: false,
+          summary: `Verification failure #${verifyCalls}`,
+        };
+      },
+      selectNativeCodeWorker: async () => null,
+      selectSynthesisWorkerId: async () => null,
+    };
+
+    const planExecutor = new PlanExecutionService({
+      runner,
+      sessions,
+      router,
+      verification,
+    });
+
+    const useCase = new OrchestrateTaskUseCase({
+      router,
+      sessions,
+      strategies: [new SingleWorkerStrategy(planExecutor)],
+    });
+
+    const { emit } = createEventCollector();
+    const sessionId = await useCase.execute(
+      { userGoal: "Add broken feature", repoPath: "/tmp/repo" },
+      emit,
+    );
+
+    const detail = sessions.getSession(sessionId);
+    const nodes = detail?.nodes ?? [];
+    const repairNodes = nodes.filter((n) => n.kind === "repair");
+    const verifyNodes = nodes.filter((n) => n.kind === "verify");
+
+    expect(repairNodes.length).toBe(2);
+    expect(repairNodes[0]?.depth).toBe(1);
+    expect(repairNodes[1]?.depth).toBe(2);
+    expect(repairNodes[1]?.parentNodeId).toBe(repairNodes[0]?.id);
+    expect(verifyNodes.length).toBe(3);
+    expect(detail?.session.status).toBe("failed");
   });
 });

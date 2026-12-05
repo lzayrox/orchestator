@@ -1,4 +1,5 @@
 import type { PlanEvent } from "@orchestrator/shared";
+import { prependConversationContext } from "../../domain/conversation-context";
 import type {
   OrchestrationStrategy,
   StrategyContext,
@@ -24,7 +25,10 @@ export class SingleWorkerStrategy implements OrchestrationStrategy {
           title: ctx.decision.category,
           kind: isReadOnly ? "audit" : "implement",
           mode: isReadOnly ? "read-only" : "write",
-          instruction: ctx.input.userGoal,
+          instruction: prependConversationContext(
+            ctx.input.userGoal,
+            ctx.conversationContext?.singleWorker,
+          ),
           targetFiles: ctx.decision.targetFiles,
           dependsOn: [],
           recommendedWorker: ctx.decision.recommendedWorker,

@@ -34,6 +34,7 @@ export interface RunState {
   status: RunStatus;
   request: OrchestrateRequest | null;
   sessionId: string | null;
+  sessionTitle: string | null;
   activeTurnId: string | null;
   activeTurnIndex: number;
   previousTurns: CompletedTurnView[];

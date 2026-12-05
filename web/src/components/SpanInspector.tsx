@@ -107,7 +107,7 @@ export function SpanInspector({ span }: SpanInspectorProps) {
             <h2 className="truncate text-base font-semibold text-ink">
               {span.title}
             </h2>
-            {span.subtitle && (
+            {span.kind !== "plan" && span.subtitle && (
               <p className="font-mono text-xs text-ink-muted">{span.subtitle}</p>
             )}
           </div>

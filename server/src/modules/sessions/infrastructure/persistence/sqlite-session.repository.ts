@@ -1,5 +1,8 @@
 import type {
+  ExecutionNodeKind,
+  ExecutionNodeStatus,
   ExecutionPlan,
+  ProgressLogEntry,
   RouteEvent,
   Session,
   SessionApprovalInfo,
@@ -9,9 +12,16 @@ import type {
   SubtaskStatus,
   WorkerTaskOutput,
 } from "@orchestrator/shared";
-import type { SessionRepository } from "../../domain/session.repository";
+import type {
+  CompleteExecutionNodeInput,
+  SessionRepository,
+  StartExecutionNodeInput,
+} from "../../domain/session.repository";
 import {
   SessionMapper,
+  type ExecutionNodeLogRow,
+  type ExecutionNodePayloadRow,
+  type ExecutionNodeRow,
   type SessionRow,
   type SessionTurnRow,
   type SubtaskRunRow,
@@ -168,6 +178,120 @@ const deleteSessionStmt = db.query<void, [string]>(
   "DELETE FROM sessions WHERE id = ?;",
 );
 
+const insertExecutionNodeStmt = db.query<
+  void,
+  [
+    string,
+    string,
+    string,
+    string | null,
+    ExecutionNodeKind,
+    number,
+    number,
+    string,
+    string | null,
+    string | null,
+    string | null,
+    ExecutionNodeStatus,
+    number,
+  ]
+>(
+  `INSERT INTO execution_nodes (
+     id, session_id, turn_id, parent_node_id, kind, depth, order_index,
+     title, subtitle, group_name, model, status, offset_ms
+   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+   ON CONFLICT(id) DO UPDATE SET
+     title = excluded.title,
+     subtitle = COALESCE(excluded.subtitle, execution_nodes.subtitle),
+     group_name = COALESCE(excluded.group_name, execution_nodes.group_name),
+     model = COALESCE(excluded.model, execution_nodes.model),
+     status = excluded.status,
+     updated_at = unixepoch();`,
+);
+
+const upsertExecutionNodePayloadInputStmt = db.query<
+  void,
+  [string, string | null, string | null, string | null]
+>(
+  `INSERT INTO execution_node_payloads (
+     node_id, input_json, depends_on_json, target_files_json
+   ) VALUES (?, ?, ?, ?)
+   ON CONFLICT(node_id) DO UPDATE SET
+     input_json = COALESCE(excluded.input_json, execution_node_payloads.input_json),
+     depends_on_json = COALESCE(excluded.depends_on_json, execution_node_payloads.depends_on_json),
+     target_files_json = COALESCE(excluded.target_files_json, execution_node_payloads.target_files_json);`,
+);
+
+const upsertExecutionNodePayloadOutputStmt = db.query<
+  void,
+  [string, string | null]
+>(
+  `INSERT INTO execution_node_payloads (node_id, output_json)
+   VALUES (?, ?)
+   ON CONFLICT(node_id) DO UPDATE SET
+     output_json = excluded.output_json;`,
+);
+
+const completeExecutionNodeStmt = db.query<
+  void,
+  [
+    ExecutionNodeStatus,
+    number,
+    string | null,
+    string | null,
+    string | null,
+    string | null,
+    string,
+  ]
+>(
+  `UPDATE execution_nodes
+   SET status = ?,
+       duration_ms = ?,
+       group_name = COALESCE(?, group_name),
+       model = COALESCE(?, model),
+       usage_json = COALESCE(?, usage_json),
+       error = ?,
+       updated_at = unixepoch()
+   WHERE id = ?;`,
+);
+
+const insertExecutionNodeLogStmt = db.query<
+  void,
+  [string, string, string, string, string | null]
+>(
+  `INSERT INTO execution_node_logs (node_id, seq, type, text, source)
+   VALUES (
+     ?,
+     COALESCE((SELECT MAX(seq) + 1 FROM execution_node_logs WHERE node_id = ?), 1),
+     ?,
+     ?,
+     ?
+   );`,
+);
+
+const getExecutionNodesBySessionStmt = db.query<ExecutionNodeRow, [string]>(
+  "SELECT * FROM execution_nodes WHERE session_id = ? ORDER BY order_index ASC, created_at ASC;",
+);
+
+const getExecutionNodePayloadsBySessionStmt = db.query<
+  ExecutionNodePayloadRow,
+  [string]
+>(
+  `SELECT p.* FROM execution_node_payloads p
+   INNER JOIN execution_nodes n ON n.id = p.node_id
+   WHERE n.session_id = ?;`,
+);
+
+const getExecutionNodeLogsBySessionStmt = db.query<
+  ExecutionNodeLogRow,
+  [string]
+>(
+  `SELECT l.* FROM execution_node_logs l
+   INNER JOIN execution_nodes n ON n.id = l.node_id
+   WHERE n.session_id = ?
+   ORDER BY l.node_id ASC, l.seq ASC;`,
+);
+
 function buildSubtaskRunId(
   sessionId: string,
   taskId: string,
@@ -183,6 +307,65 @@ export class SqliteSessionRepository implements SessionRepository {
 
   setTitle(sessionId: string, title: string): void {
     updateSessionTitleStmt.run(title, sessionId);
+  }
+
+  startNode(node: StartExecutionNodeInput): void {
+    insertExecutionNodeStmt.run(
+      node.id,
+      node.sessionId,
+      node.turnId,
+      node.parentNodeId,
+      node.kind,
+      node.depth,
+      node.orderIndex,
+      node.title,
+      node.subtitle ?? null,
+      node.group ?? null,
+      node.model ?? null,
+      node.status ?? "running",
+      node.offsetMs,
+    );
+
+    if (
+      node.input !== undefined ||
+      node.dependsOn !== undefined ||
+      node.targetFiles !== undefined
+    ) {
+      upsertExecutionNodePayloadInputStmt.run(
+        node.id,
+        node.input !== undefined ? JSON.stringify(node.input) : null,
+        node.dependsOn !== undefined ? JSON.stringify(node.dependsOn) : null,
+        node.targetFiles !== undefined ? JSON.stringify(node.targetFiles) : null,
+      );
+    }
+  }
+
+  appendNodeLog(nodeId: string, entry: ProgressLogEntry): void {
+    insertExecutionNodeLogStmt.run(
+      nodeId,
+      nodeId,
+      entry.type,
+      entry.text,
+      entry.source ?? null,
+    );
+  }
+
+  completeNode(nodeId: string, update: CompleteExecutionNodeInput): void {
+    completeExecutionNodeStmt.run(
+      update.status,
+      update.durationMs,
+      update.group ?? null,
+      update.model ?? null,
+      update.usage ? JSON.stringify(update.usage) : null,
+      update.error ?? null,
+      nodeId,
+    );
+    if (update.output !== undefined) {
+      upsertExecutionNodePayloadOutputStmt.run(
+        nodeId,
+        JSON.stringify(update.output),
+      );
+    }
   }
 
   createTurn(
@@ -343,7 +526,17 @@ export class SqliteSessionRepository implements SessionRepository {
     if (!session) return null;
     const turns = getTurnsBySessionStmt.all(sessionId);
     const subtasks = getSubtasksBySessionStmt.all(sessionId);
-    return SessionMapper.toDetail(session, subtasks, turns);
+    const nodes = getExecutionNodesBySessionStmt.all(sessionId);
+    const payloads = getExecutionNodePayloadsBySessionStmt.all(sessionId);
+    const logs = getExecutionNodeLogsBySessionStmt.all(sessionId);
+    return SessionMapper.toDetail(
+      session,
+      subtasks,
+      turns,
+      nodes,
+      payloads,
+      logs,
+    );
   }
 
   deleteSession(sessionId: string): boolean {

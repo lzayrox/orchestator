@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GitWorktreeStrategy } from "./workspace";
+import { runVerificationSuite } from "./verify-repair";
 import { CliWorkerAdapter } from "../../providers/adapters/cli.adapter";
 
 async function execGit(args: string[], cwd: string): Promise<void> {
@@ -107,5 +108,17 @@ describe("GitWorktreeStrategy validation and CliWorkerAdapter stderr streaming",
     expect(fullLog).toContain("step-1 working");
     expect(fullLog).toContain("timeout reached (250ms)");
     expect(output.summary).toContain("step-1 working");
+  });
+
+  test("runVerificationSuite fails explicitly on invalid package.json instead of returning null", async () => {
+    await Bun.write(
+      join(repoDir, "package.json"),
+      '{\n  "name": "broken"\n  "scripts": { "test": "bun test" }\n}\n',
+    );
+
+    const suite = await runVerificationSuite(repoDir);
+    expect(suite).not.toBeNull();
+    expect(suite?.passed).toBe(false);
+    expect(suite?.summary).toContain("Invalid JSON in package.json");
   });
 });

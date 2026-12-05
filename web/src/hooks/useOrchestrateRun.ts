@@ -133,7 +133,7 @@ export function useOrchestrateRun({
         setRunState((prev) =>
           applyOrchestrateEvent(prev, event, data, entry, request),
         );
-        if (event === "session") {
+        if (event === "session" || event === "session:title") {
           onSessionStarted?.();
         }
       };

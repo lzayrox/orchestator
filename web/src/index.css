@@ -53,6 +53,8 @@
       "cv03" 1,
       "cv04" 1,
       "ss03" 1;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     letter-spacing: 0;
     line-height: 1.55;

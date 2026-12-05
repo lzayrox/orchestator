@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useLocation, useNavigate, useParams } from "react-router";
 import { AlertCircle } from "lucide-react";
 import { ApprovalBanner } from "@/components/ApprovalBanner";
 import { ChatThread } from "@/components/ChatThread";
 import { CommandForm } from "@/components/CommandForm";
+import { DirectChatView } from "@/components/DirectChatView";
 import { NewSessionLanding } from "@/components/NewSessionLanding";
 import {
   RightDebugDrawer,
@@ -11,6 +12,7 @@ import {
 } from "@/components/RightDebugDrawer";
 import { SessionHeader } from "@/components/SessionHeader";
 import { SessionSidebar } from "@/components/SessionSidebar";
+import { useChats } from "@/hooks/useChats";
 import { useWorkbench } from "@/hooks/useWorkbench";
 
 export function App() {
@@ -46,11 +48,26 @@ export function App() {
     reject,
   } = useWorkbench();
 
-  const { sessionId: routeSessionId } = useParams<{ sessionId?: string }>();
+  const { sessionId: routeSessionId, chatId: routeChatId } = useParams<{
+    sessionId?: string;
+    chatId?: string;
+  }>();
+  const location = useLocation();
   const navigate = useNavigate();
+  const isChatView = location.pathname.startsWith("/chats");
   const lastLoadedRouteIdRef = useRef<string | null>(null);
+  const lastLoadedChatIdRef = useRef<string | null>(null);
   const chatScrollRef = useRef<HTMLElement | null>(null);
   const chatBottomRef = useRef<HTMLDivElement | null>(null);
+
+  const chatState = useChats({
+    config,
+    providers,
+    onChatCreated: (newChatId) => {
+      lastLoadedChatIdRef.current = newChatId;
+      void navigate(`/chats/${newChatId}`, { replace: true });
+    },
+  });
 
   const [debugTab, setDebugTab] = useState<DebugDrawerTab>("waterfall");
   const [debugOpen, setDebugOpen] = useState(false);
@@ -92,6 +109,26 @@ export function App() {
     runState.status,
     openSession,
     clearRun,
+  ]);
+
+  useEffect(() => {
+    if (chatState.isStreaming) return;
+    if (routeChatId) {
+      if (
+        routeChatId !== chatState.activeChatId &&
+        routeChatId !== lastLoadedChatIdRef.current
+      ) {
+        lastLoadedChatIdRef.current = routeChatId;
+        void chatState.openChat(routeChatId);
+      }
+      return;
+    }
+    lastLoadedChatIdRef.current = null;
+  }, [
+    routeChatId,
+    chatState.activeChatId,
+    chatState.isStreaming,
+    chatState.openChat,
   ]);
 
   useEffect(() => {
@@ -158,6 +195,18 @@ export function App() {
       ? "Send a follow-up in this session..."
       : "Describe the goal for the orchestrator...";
 
+  const resetToLanding = () => {
+    setPresetGoal(null);
+    setInspectedTurnId(null);
+    setSelectedSpanId(null);
+    if (routeSessionId || isChatView) {
+      void navigate("/");
+    } else {
+      lastLoadedRouteIdRef.current = null;
+      clearRun();
+    }
+  };
+
   const commandFormElement = (
     <CommandForm
       repoPath={repoPath}
@@ -185,14 +234,7 @@ export function App() {
         );
       }}
       onAbort={abort}
-      onClear={() => {
-        lastLoadedRouteIdRef.current = null;
-        setPresetGoal(null);
-        setInspectedTurnId(null);
-        setSelectedSpanId(null);
-        clearRun();
-        void navigate("/");
-      }}
+      onClear={resetToLanding}
     />
   );
 
@@ -215,21 +257,13 @@ export function App() {
         onAddProject={(nextPath) => {
           addProject(nextPath);
           if (runState.status === "running") return;
-          lastLoadedRouteIdRef.current = null;
-          setInspectedTurnId(null);
-          setSelectedSpanId(null);
-          clearRun();
-          void navigate("/");
+          resetToLanding();
         }}
         onRemoveProject={removeProject}
         onNewSessionForProject={(nextPath) => {
           if (runState.status === "running") return;
           updateRepoPath(nextPath);
-          lastLoadedRouteIdRef.current = null;
-          setInspectedTurnId(null);
-          setSelectedSpanId(null);
-          clearRun();
-          void navigate("/");
+          resetToLanding();
         }}
         sessions={sessions}
         loading={sessionsLoading}
@@ -239,12 +273,7 @@ export function App() {
         isRunning={runState.status === "running"}
         panelOpen={sidebarOpen}
         onTogglePanel={() => setSidebarOpen((prev) => !prev)}
-        onNewSession={() => {
-          lastLoadedRouteIdRef.current = null;
-          setSelectedSpanId(null);
-          clearRun();
-          void navigate("/");
-        }}
+        onNewSession={resetToLanding}
         onSelectSession={(sessionId) => {
           if (routeSessionId === sessionId && runState.sessionId === sessionId) {
             return;
@@ -264,10 +293,75 @@ export function App() {
             void navigate("/", { replace: true });
           }
         }}
-        onReload={() => void reloadSessions()}
+        onReload={() => {
+          void reloadSessions();
+          void chatState.reloadChats();
+        }}
+        chats={chatState.chats}
+        activeChatId={chatState.activeChatId}
+        openingChatId={chatState.openingChatId}
+        isChatView={isChatView}
+        isChatStreaming={chatState.isStreaming}
+        onNewChat={() => {
+          if (chatState.isStreaming) return;
+          lastLoadedChatIdRef.current = null;
+          chatState.startNewChat(false);
+          void navigate("/chats/new");
+        }}
+        onSelectChat={(chatId) => {
+          if (routeChatId === chatId && chatState.activeChatId === chatId) {
+            return;
+          }
+          if (routeChatId === chatId) {
+            lastLoadedChatIdRef.current = chatId;
+            void chatState.openChat(chatId);
+          } else {
+            void navigate(`/chats/${chatId}`);
+          }
+        }}
+        onDeleteChat={(chatId) => {
+          void chatState.removeChat(chatId);
+          if (routeChatId === chatId) {
+            lastLoadedChatIdRef.current = null;
+            void navigate("/chats/new", { replace: true });
+          }
+        }}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      {isChatView ? (
+        <DirectChatView
+          title={chatState.activeTitle}
+          messages={chatState.messages}
+          providers={providers}
+          modelId={chatState.modelId}
+          onChangeModelId={chatState.setModelId}
+          reasoningEffort={chatState.reasoningEffort}
+          onChangeReasoningEffort={chatState.setReasoningEffort}
+          temporary={chatState.temporary}
+          onToggleTemporary={() => chatState.setTemporary((prev) => !prev)}
+          canToggleTemporary={
+            !chatState.activeChatId && chatState.messages.length === 0
+          }
+          isStreaming={chatState.isStreaming}
+          isOpening={Boolean(chatState.openingChatId)}
+          error={chatState.streamError}
+          streamingContent={chatState.streamingContent}
+          streamingThinking={chatState.streamingThinking}
+          streamingModelId={chatState.streamingModelId}
+          streamingEffort={chatState.streamingEffort}
+          onSend={(msg) => void chatState.sendMessage(msg)}
+          onAbort={chatState.abortStream}
+          onClear={() => {
+            lastLoadedChatIdRef.current = null;
+            chatState.startNewChat(chatState.temporary);
+            if (routeChatId) {
+              void navigate("/chats/new", { replace: true });
+            }
+          }}
+        />
+      ) : (
+        <>
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {isLandingView ? (
           <NewSessionLanding
             repoPath={repoPath}
@@ -344,19 +438,21 @@ export function App() {
         )}
       </div>
 
-      <RightDebugDrawer
-        open={debugOpen}
-        activeTab={debugTab}
-        onToggleOpen={() => setDebugOpen((prev) => !prev)}
-        onSelectTab={setDebugTab}
-        spans={drawerSpans}
-        selectedSpan={selectedSpan}
-        onSelectSpan={setSelectedSpanId}
-        totalDurationMs={drawerDurationMs}
-        liveElapsedMs={drawerIsRunning ? liveElapsedMs : drawerDurationMs}
-        isRunning={drawerIsRunning}
-        events={drawerEvents}
-      />
+          <RightDebugDrawer
+            open={debugOpen}
+            activeTab={debugTab}
+            onToggleOpen={() => setDebugOpen((prev) => !prev)}
+            onSelectTab={setDebugTab}
+            spans={drawerSpans}
+            selectedSpan={selectedSpan}
+            onSelectSpan={setSelectedSpanId}
+            totalDurationMs={drawerDurationMs}
+            liveElapsedMs={drawerIsRunning ? liveElapsedMs : drawerDurationMs}
+            isRunning={drawerIsRunning}
+            events={drawerEvents}
+          />
+        </>
+      )}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import {
   FolderOpen,
   FolderPlus,
   Loader2,
+  MessageSquare,
   Plus,
   RefreshCw,
   Settings,
@@ -14,7 +15,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { Session, SessionStatus } from "@orchestrator/shared";
+import type { ChatSummary, Session, SessionStatus } from "@orchestrator/shared";
 import type { ConnectionConfig } from "@/types/connection";
 import type { ProviderOption } from "@/types/provider";
 import { cn } from "@/utils/cn";
@@ -51,6 +52,14 @@ interface SessionSidebarProps {
   onSelectSession: (sessionId: string) => void;
   onDeleteSession: (sessionId: string) => void;
   onReload: () => void;
+  chats: ChatSummary[];
+  activeChatId: string | null;
+  openingChatId: string | null;
+  isChatView: boolean;
+  isChatStreaming: boolean;
+  onNewChat: () => void;
+  onSelectChat: (chatId: string) => void;
+  onDeleteChat: (chatId: string) => void;
 }
 
 interface ProjectGroup {
@@ -58,7 +67,6 @@ interface ProjectGroup {
   name: string;
   sessions: Session[];
   isSaved: boolean;
-  latestTimestamp: number;
 }
 
 const STATUS_DOT: Record<SessionStatus, string> = {
@@ -97,6 +105,14 @@ export function SessionSidebar({
   onSelectSession,
   onDeleteSession,
   onReload,
+  chats,
+  activeChatId,
+  openingChatId,
+  isChatView,
+  isChatStreaming,
+  onNewChat,
+  onSelectChat,
+  onDeleteChat,
 }: SessionSidebarProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [draftUrl, setDraftUrl] = useState(config.apiUrl);
@@ -125,7 +141,6 @@ export function SessionSidebar({
           name: repoBasename(path),
           sessions: [],
           isSaved: savedSet.has(path),
-          latestTimestamp: 0,
         };
         map.set(path, group);
       }
@@ -142,24 +157,14 @@ export function SessionSidebar({
       const group = ensure(session.repoPath);
       if (!group) continue;
       group.sessions.push(session);
-      if (session.updatedAt > group.latestTimestamp) {
-        group.latestTimestamp = session.updatedAt;
-      }
     }
 
     return Array.from(map.values()).sort((a, b) => {
-      if (a.path === normalizedActiveRepo && b.path !== normalizedActiveRepo) {
-        return -1;
-      }
-      if (b.path === normalizedActiveRepo && a.path !== normalizedActiveRepo) {
-        return 1;
-      }
-      if (b.latestTimestamp !== a.latestTimestamp) {
-        return b.latestTimestamp - a.latestTimestamp;
-      }
-      return a.name.localeCompare(b.name);
+      const byName = a.name.localeCompare(b.name);
+      if (byName !== 0) return byName;
+      return a.path.localeCompare(b.path);
     });
-  }, [activeRepoPath, normalizedActiveRepo, savedProjects, sessions]);
+  }, [normalizedActiveRepo, savedProjects, sessions]);
 
   const toggleProjectCollapsed = (path: string) => {
     setCollapsedProjects((prev) => ({ ...prev, [path]: !prev[path] }));
@@ -214,11 +219,27 @@ export function SessionSidebar({
             type="button"
             disabled={isRunning}
             onClick={onNewSession}
-            title="New session"
-            aria-label="New session"
+            title="New orchestrator session"
+            aria-label="New orchestrator session"
             className="mt-1 flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-elevated/60 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
           >
             <SquarePen className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            disabled={isChatStreaming}
+            onClick={onNewChat}
+            title="New direct chat"
+            aria-label="New direct chat"
+            className={cn(
+              "flex h-8 w-8 items-center justify-center rounded-lg transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+              isChatView
+                ? "bg-surface-elevated text-accent-bright"
+                : "text-ink-muted hover:bg-surface-elevated/60 hover:text-ink",
+            )}
+          >
+            <MessageSquare className="h-4 w-4" />
           </button>
         </div>
 
@@ -489,8 +510,11 @@ export function SessionSidebar({
                                   className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left disabled:cursor-not-allowed"
                                 >
                                   <div className="min-w-0 flex-1">
-                                    <p className="truncate text-xs font-medium">
-                                      {session.userGoal}
+                                    <p
+                                      className="truncate text-xs font-medium"
+                                      title={session.userGoal}
+                                    >
+                                      {session.title || session.userGoal}
                                     </p>
                                     <p className="truncate font-mono text-[10px] text-ink-faint">
                                       {formatDuration(session.durationMs)}
@@ -536,6 +560,92 @@ export function SessionSidebar({
                 );
               })
             )}
+
+            <div className="mt-4 border-t border-line/70 pt-3">
+              <div className="flex items-center justify-between px-1.5 pb-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-medium text-ink-subtle">
+                    Chats
+                  </span>
+                  <CountBadge
+                    count={chats.length}
+                    className="px-1.5 py-0.5 text-[10px]"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isChatStreaming}
+                  onClick={onNewChat}
+                  title="New direct chat"
+                  aria-label="New direct chat"
+                  className="flex h-6 w-6 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-elevated/60 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {chats.length === 0 ? (
+                <p className="px-2 py-2 text-[11px] text-ink-faint">
+                  No direct chats yet.
+                </p>
+              ) : (
+                <div className="space-y-0.5">
+                  {chats.map((chat) => {
+                    const isActive = isChatView && chat.id === activeChatId;
+                    const isOpening = chat.id === openingChatId;
+                    return (
+                      <div
+                        key={chat.id}
+                        className={cn(
+                          "group relative flex items-center gap-2 rounded-lg px-2 py-1.5 transition-colors",
+                          isActive
+                            ? "bg-surface-elevated text-ink"
+                            : "text-ink-secondary hover:bg-surface-elevated/50 hover:text-ink",
+                        )}
+                      >
+                        <button
+                          type="button"
+                          disabled={isChatStreaming || isOpening}
+                          onClick={() => onSelectChat(chat.id)}
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-not-allowed"
+                        >
+                          <MessageSquare className="h-3.5 w-3.5 shrink-0 text-ink-faint" />
+                          <div className="min-w-0 flex-1">
+                            <p
+                              className="truncate text-xs font-medium"
+                              title={chat.title}
+                            >
+                              {chat.title}
+                            </p>
+                            <p className="truncate font-mono text-[10px] text-ink-faint">
+                              {chat.modelId}
+                            </p>
+                          </div>
+                          {isOpening && (
+                            <Loader2 className="h-3 w-3 shrink-0 animate-spin text-accent-bright" />
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isChatStreaming && isActive}
+                          title="Delete chat"
+                          aria-label="Delete chat"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onDeleteChat(chat.id);
+                          }}
+                          className="hidden shrink-0 rounded p-1 text-ink-faint transition hover:bg-canvas hover:text-rose-400 group-hover:inline-flex disabled:pointer-events-none disabled:opacity-40"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </aside>

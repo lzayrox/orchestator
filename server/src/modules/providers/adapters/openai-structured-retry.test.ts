@@ -3,7 +3,10 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type OpenAI from "openai";
-import { OpenAICompatibleAdapter } from "./openai.adapter";
+import {
+  normalizeToolCallName,
+  OpenAICompatibleAdapter,
+} from "./openai.adapter";
 import { RouteDecisionSchema } from "../../router/domain/routing-policy";
 
 interface StubCompletionResponse {
@@ -414,5 +417,56 @@ describe("OpenAICompatibleAdapter.generateStructured repair retry", () => {
     expect(result.summary).toBe("Final synthesis.");
     expect(calls.length).toBe(3);
     expect(calls[2]?.tools).toBeUndefined();
+  });
+
+  test("retries once without tools when model returns an empty final response before MAX_TOOL_STEPS", async () => {
+    const { client, calls } = createStubOpenAIClient([
+      {
+        choices: [{ message: { content: "   " } }],
+        usage: { prompt_tokens: 100, completion_tokens: 0, total_tokens: 100 },
+      },
+      {
+        choices: [
+          { message: { content: "Recovered audit summary with findings." } },
+        ],
+        usage: { prompt_tokens: 120, completion_tokens: 30, total_tokens: 150 },
+      },
+    ]);
+
+    const adapter = createAdapter(client);
+    const result = await adapter.executeTask({
+      taskId: "empty-final-retry",
+      instruction: "Audit bootstrap files",
+      targetFiles: [],
+      mode: "read-only",
+      worktreePath: "/tmp",
+      timeoutMs: 10_000,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.summary).toBe("Recovered audit summary with findings.");
+    expect(calls.length).toBe(2);
+    expect(calls[1]?.tools).toBeUndefined();
+    expect(result.usage?.totalTokens).toBe(250);
+  });
+
+  test("normalizes Harmony-suffixed tool names like search_codecommentary and read_filescommentary", () => {
+    const known = new Set([
+      "list_files",
+      "search_code",
+      "read_files",
+      "edit_files",
+      "run_command",
+    ]);
+    expect(normalizeToolCallName("search_codecommentary", known)).toBe(
+      "search_code",
+    );
+    expect(normalizeToolCallName("read_filescommentary", known)).toBe(
+      "read_files",
+    );
+    expect(normalizeToolCallName("functions.list_filesanalysis", known)).toBe(
+      "list_files",
+    );
+    expect(normalizeToolCallName("unknown_tool", known)).toBe("unknown_tool");
   });
 });

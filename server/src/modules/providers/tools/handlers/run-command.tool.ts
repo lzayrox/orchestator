@@ -1,7 +1,8 @@
 import { statSync } from "node:fs";
 import { z } from "zod";
 import { resolveSafePath } from "../safe-path";
-import { defineWorktreeTool } from "../tool.port";
+import { WorktreeToolBase } from "../tool.port";
+import type { ToolSessionState } from "../tool-session";
 import {
   WORKTREE_LIMITS,
   truncateToLimit,
@@ -27,17 +28,35 @@ const RunCommandInputSchema = z.object({
     .default(WORKTREE_LIMITS.defaultCommandTimeoutMs),
 });
 
-export const runCommandTool = defineWorktreeTool({
-  name: "run_command",
-  description:
-    "Run a single safe development command (bun, npm, pnpm, yarn, node, tsc, vite, pytest, cargo, go, read-only git) inside the worktree. Do NOT use for listing files (use list_files) or creating directories (edit_files creates parent directories automatically). Disabled in read-only mode.",
-  readOnly: false,
-  inputSchema: RunCommandInputSchema,
-  formatLabel: (args) =>
-    args.cwd && args.cwd !== "."
+type RunCommandArgs = z.infer<typeof RunCommandInputSchema>;
+
+export class RunCommandTool extends WorktreeToolBase<
+  typeof RunCommandInputSchema
+> {
+  readonly name = "run_command";
+  readonly description =
+    "Run a single safe development command (bun, npm, pnpm, yarn, node, tsc, vite, pytest, cargo, go, read-only git) inside the worktree. Do NOT use for listing files (use list_files) or creating directories (edit_files creates parent directories automatically). Disabled in read-only mode.";
+  override readonly readOnly = false;
+  readonly inputSchema = RunCommandInputSchema;
+
+  protected formatParsedLabel(args: RunCommandArgs): string {
+    return args.cwd && args.cwd !== "."
       ? `${args.command} @ ${args.cwd}`
-      : args.command,
-  async execute(worktreePath, args, signal) {
+      : args.command;
+  }
+
+  protected override afterMutate(
+    _args: RunCommandArgs,
+    session: ToolSessionState,
+  ): void {
+    session.invalidateAll();
+  }
+
+  protected async run(
+    worktreePath: string,
+    args: RunCommandArgs,
+    signal?: AbortSignal,
+  ): Promise<string> {
     if (signal?.aborted) {
       return "ERROR: Command aborted before start.";
     }
@@ -124,5 +143,7 @@ export const runCommandTool = defineWorktreeTool({
       clearTimeout(timeoutId);
       signal?.removeEventListener("abort", onAbort);
     }
-  },
-});
+  }
+}
+
+export const runCommandTool = new RunCommandTool();

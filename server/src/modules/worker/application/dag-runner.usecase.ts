@@ -4,7 +4,6 @@ import type {
   Subtask,
   WorkerTaskOutput,
 } from "@orchestrator/shared";
-import { registry as defaultRegistry } from "../../providers/registry";
 import type { WorkerAgent } from "../../providers/domain/types";
 import type {
   PlanExecutionResult,
@@ -12,14 +11,12 @@ import type {
   WorkerMeta,
   WorkspaceOptions,
 } from "../../orchestrator/application/orchestrator.ports";
-import { buildRepoGraph } from "../../repo-graph/repo-graph.builder";
-import { formatNeighborhood } from "../../repo-graph/repo-graph.formatter";
-import { preloadTargetFiles } from "../../providers/tools/preload-files";
-import { selectNativeCodeWorker as defaultSelectNativeCodeWorker } from "../infrastructure/verify-repair";
-import { workspaceManager as defaultWorkspaceManager } from "../infrastructure/workspace";
 import { startTimer } from "../../../utils/timer";
 import type {
+  FilePreloaderPort,
   NativeCodeWorkerSelector,
+  RepoGraphContextPort,
+  TaskWorkspace,
   WorkerRegistryPort,
   WorkspaceManagerPort,
 } from "./worker.ports";
@@ -27,9 +24,11 @@ import type {
 export type { PlanExecutionResult, RunnerCallbacks, WorkerMeta };
 
 export interface DagRunnerDeps {
-  registry?: WorkerRegistryPort;
-  workspaceManager?: WorkspaceManagerPort;
-  selectNativeCodeWorker?: NativeCodeWorkerSelector;
+  registry: WorkerRegistryPort;
+  workspaceManager: WorkspaceManagerPort;
+  selectNativeCodeWorker: NativeCodeWorkerSelector;
+  repoGraph?: RepoGraphContextPort;
+  preloadFiles?: FilePreloaderPort;
 }
 
 const TIMEOUT_BY_COMPLEXITY = {
@@ -44,12 +43,15 @@ export class DagRunner {
   private readonly registry: WorkerRegistryPort;
   private readonly workspaceManager: WorkspaceManagerPort;
   private readonly selectNativeCodeWorker: NativeCodeWorkerSelector;
+  private readonly repoGraph?: RepoGraphContextPort;
+  private readonly preloadFiles?: FilePreloaderPort;
 
-  constructor(deps: DagRunnerDeps = {}) {
-    this.registry = deps.registry ?? defaultRegistry;
-    this.workspaceManager = deps.workspaceManager ?? defaultWorkspaceManager;
-    this.selectNativeCodeWorker =
-      deps.selectNativeCodeWorker ?? defaultSelectNativeCodeWorker;
+  constructor(deps: DagRunnerDeps) {
+    this.registry = deps.registry;
+    this.workspaceManager = deps.workspaceManager;
+    this.selectNativeCodeWorker = deps.selectNativeCodeWorker;
+    this.repoGraph = deps.repoGraph;
+    this.preloadFiles = deps.preloadFiles;
   }
 
   private getLimiter(provider: WorkerAgent): LimitFunction {
@@ -102,9 +104,10 @@ export class DagRunner {
     const needsRepoGraph = plan.subtasks.some(
       (t) => t.targetFiles.length > 0 || t.kind === "synthesis",
     );
-    const repoGraph = needsRepoGraph
-      ? await buildRepoGraph(repoPath).catch(() => null)
-      : null;
+    const repoGraph =
+      needsRepoGraph && this.repoGraph
+        ? await this.repoGraph.build(repoPath).catch(() => null)
+        : null;
 
     const skipTask = (
       id: string,
@@ -159,11 +162,28 @@ export class DagRunner {
         }
 
         const isReadOnly = task.mode === "read-only";
-        const workspace = await this.workspaceManager.create(
-          repoPath,
-          task.id,
-          isReadOnly ? { ...options, preferredStrategy: "direct" } : options,
-        );
+        let workspace: TaskWorkspace;
+        try {
+          workspace = await this.workspaceManager.create(
+            repoPath,
+            task.id,
+            isReadOnly ? { ...options, preferredStrategy: "direct" } : options,
+          );
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          const failedOutput: WorkerTaskOutput = {
+            success: false,
+            summary: `Failed to create workspace: ${message}`,
+            group: worker.group,
+            model: worker.model,
+            durationMs: 0,
+            error: message,
+          };
+          results[task.id] = failedOutput;
+          failed.add(task.id);
+          options?.callbacks?.onTaskComplete?.(task, failedOutput);
+          return;
+        }
 
         options?.callbacks?.onTaskStart?.(task, worker.id, {
           group: worker.group,
@@ -180,7 +200,7 @@ export class DagRunner {
                 )
               : task.targetFiles;
           const graphContext = repoGraph
-            ? formatNeighborhood(repoGraph, graphTargets)
+            ? repoGraph.formatNeighborhood(graphTargets)
             : "";
 
           const depContext = task.dependsOn
@@ -208,8 +228,8 @@ export class DagRunner {
               : [];
 
           const depContracts =
-            depContractPaths.length > 0
-              ? await preloadTargetFiles(workspace.path, depContractPaths)
+            depContractPaths.length > 0 && this.preloadFiles
+              ? await this.preloadFiles(workspace.path, depContractPaths)
               : null;
 
           const depContractsBlock =

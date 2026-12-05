@@ -1,10 +1,64 @@
 import type {
+  ExecutionNode,
   ExecutionPlan,
   ProgressLogEntry,
   Subtask,
   TokenUsage,
 } from "@orchestrator/shared";
 import type { SpanKind, SpanStatus, TraceSpan } from "@/types/trace";
+
+export function executionNodeToSpan(node: ExecutionNode): TraceSpan {
+  return {
+    id: node.id,
+    parentId: node.parentNodeId,
+    depth: node.depth,
+    orderIndex: node.orderIndex,
+    kind: node.kind,
+    title: node.title,
+    subtitle: node.subtitle ?? undefined,
+    group: node.group ?? undefined,
+    model: node.model ?? undefined,
+    status: node.status,
+    offsetMs: node.offsetMs,
+    durationMs: node.durationMs,
+    usage: node.usage ?? undefined,
+    dependsOn: node.dependsOn,
+    targetFiles: node.targetFiles,
+    input: node.input ?? null,
+    output: node.output ?? null,
+    logEntries: node.logEntries,
+    error: node.error ?? undefined,
+    raw: node,
+  };
+}
+
+export function getChildCountMap(spans: TraceSpan[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const span of spans) {
+    if (span.parentId) {
+      counts.set(span.parentId, (counts.get(span.parentId) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+export function flattenVisibleTree(
+  spans: TraceSpan[],
+  collapsedIds: ReadonlySet<string>,
+): TraceSpan[] {
+  const byId = new Map(spans.map((s) => [s.id, s]));
+  const isHidden = (span: TraceSpan): boolean => {
+    let parentId = span.parentId ?? null;
+    while (parentId) {
+      if (collapsedIds.has(parentId)) {
+        return true;
+      }
+      parentId = byId.get(parentId)?.parentId ?? null;
+    }
+    return false;
+  };
+  return spans.filter((span) => !isHidden(span));
+}
 
 function resolveSubtaskSpanKind(taskId: string, planned?: Subtask): SpanKind {
   if (planned?.kind === "synthesis" || taskId.startsWith("synthesis-")) {

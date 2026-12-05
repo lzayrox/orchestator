@@ -1,22 +1,19 @@
-import type { ProgressLogEntry, TokenUsage } from "@orchestrator/shared";
+import type {
+  ExecutionNodeKind,
+  ExecutionNodeStatus,
+  ProgressLogEntry,
+  TokenUsage,
+} from "@orchestrator/shared";
 
-export type SpanKind =
-  | "route"
-  | "plan"
-  | "direct-answer"
-  | "subtask"
-  | "verify"
-  | "synthesis";
+export type SpanKind = ExecutionNodeKind;
 
-export type SpanStatus =
-  | "pending"
-  | "running"
-  | "completed"
-  | "failed"
-  | "skipped";
+export type SpanStatus = ExecutionNodeStatus;
 
 export interface TraceSpan {
   id: string;
+  parentId?: string | null;
+  depth?: number;
+  orderIndex?: number;
   kind: SpanKind;
   title: string;
   subtitle?: string;

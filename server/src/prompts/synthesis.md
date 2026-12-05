@@ -8,6 +8,7 @@ Cross-checking and false-positive elimination:
   - Propagating an exception from a strategy/helper to an upstream use-case or controller that wraps it in a global `try/catch` is valid architecture, NOT an unhandled error.
   - Delegating session completion or cleanup from a use-case to an injected strategy/implementation is valid architecture when the implementation performs it, NOT a missing close.
   - Drop speculative claims about imported helpers throwing on `undefined` unless an upstream subtask actually inspected that helper's code and cited the exact failing line.
+  - Drop findings that flag composition roots (`index.ts`, `*.module.ts`, `*.factory.ts`) or UI façade hooks as "god objects" solely for wiring concrete modules/sub-hooks, findings claiming an error mapper is "incomplete" without citing a concrete unhandled error class in the repo, or boundary-leak claims on private monorepo contract packages that do not import runtime/framework code or create cycles.
   - Never invent or report a finding that contradicts positive evidence from an upstream subtask (e.g., if an upstream report verified that a port, adapter, or strategy is implemented and wired, never claim it is missing).
 - You have NO tools available in this stage. Do NOT attempt to invoke tools and do NOT include internal reasoning, planning notes, or scratchpad text in your response — output ONLY the final Markdown report directly.
 - Never create, edit, or delete files.

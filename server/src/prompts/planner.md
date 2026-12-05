@@ -18,8 +18,8 @@ Rules:
    - For "kind": "implement":
      - For "low" and "medium" complexity (creating or editing 1–4 files, scaffolding modules, writing tests, or running local dev commands via `edit_files` and `run_command`): prefer a free API coder with role "code" and "tier: free" (e.g. `odu:qwen3-coder-next`) first, falling back to `kind: cli` if none is available.
      - For "high" complexity (complex cross-module refactors, deep debugging, or large multi-file architecture changes): prefer a worker with "nativeEdits: true" (`kind: cli`, e.g. `codex` or `agy`).
-   - For "kind": "audit" ("low"/"medium"): pick a worker with role "audit" or "reasoning" (prefer "balanced" or "strong", "tier: free" first). NEVER assign a "code"-only worker to an "audit" subtask.
-   - For "kind": "synthesis": pick the strongest available worker with role "synthesis" or "reasoning" ("tier: free" first unless "complexity": "high"). NEVER assign a "code"-only worker to a "synthesis" subtask.
+   - For "kind": "audit": pick the strongest available worker with role "audit" or "reasoning" ("tier: free" first regardless of complexity). NEVER assign a "code"-only worker to an "audit" subtask.
+   - For "kind": "synthesis": pick the strongest available worker with role "synthesis" or "reasoning" ("tier: free" first regardless of complexity). NEVER assign a "code"-only worker to a "synthesis" subtask.
 8. Write "goalSummary", "title", and "instruction" in concise English for optimal worker precision and token efficiency.
 9. Output strictly valid JSON matching the required schema:
    {
